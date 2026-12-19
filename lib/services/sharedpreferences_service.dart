@@ -5,15 +5,10 @@ class SharedPreferencesService {
   static SharedPreferences? _preferences;
   // singleton
   static Future<SharedPreferencesService> getInstance() async {
-    if (_instance == null) {
-      _instance = SharedPreferencesService();
-      await _instance!._initPreferences();
-    }
-    return _instance!;
-  }
-
-  Future<void> _initPreferences() async {
+    // The plugin caches its own instance; awaiting it every time means no
+    // caller can see the service before its preferences are ready.
     _preferences = await SharedPreferences.getInstance();
+    return _instance ??= SharedPreferencesService();
   }
 
   // Setters

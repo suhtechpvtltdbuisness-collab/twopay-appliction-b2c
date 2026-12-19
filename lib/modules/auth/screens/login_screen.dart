@@ -1,103 +1,123 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../constants/app_colors.dart';
-import '../../../constants/app_strings.dart';
-import '../providers/auth_provider.dart';
+import '../../../data/demo_data.dart';
 import '../../../roots/routes.dart';
-import '../../../utils/snackbar_util.dart';
-import '../../../widgets/app_logo.dart';
-import '../../../widgets/app_card.dart';
-import '../../../widgets/app_header.dart';
-import '../../../widgets/app_button.dart';
-import '../../../widgets/app_text_field.dart';
+import '../../../widgets/input_card.dart';
+import '../../../widgets/ui.dart';
+import '../providers/auth_provider.dart';
 
+/// Login (white header) and Sign up (navy header), as designed.
 class LoginScreen extends ConsumerStatefulWidget {
-  const LoginScreen({super.key});
+  final bool signUp;
+  const LoginScreen({super.key, this.signUp = false});
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  final _mobile = TextEditingController();
-  final _form = GlobalKey<FormState>();
+  late bool _signUp = widget.signUp;
+  String _name = 'Aanya Rao';
+  String _mobile = demoMobile;
   bool _loading = false;
 
-  @override
-  void dispose() {
-    _mobile.dispose();
-    super.dispose();
+  Future<void> _send() async {
+    FocusScope.of(context).unfocus();
+    if (_signUp && _name.isEmpty) return showMessage(context, 'Enter your full name');
+    if (!isValidMobile(_mobile)) {
+      return showMessage(context, 'Enter a valid 10-digit mobile number');
+    }
+    setState(() => _loading = true);
+    await ref.read(authProvider.notifier).sendOtp(_mobile);
+    if (!mounted) return;
+    setState(() => _loading = false);
+    Navigator.pushNamed(context, AppRoutes.otp, arguments: _mobile);
   }
 
-  Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
-    setState(() => _loading = true);
-    try {
-      await ref.read(authProvider.notifier).sendOtp(_mobile.text);
-      if (!mounted) return;
-      Navigator.pushNamed(context, AppRoutes.otp, arguments: _mobile.text);
-    } catch (_) {
-      SnackbarUtil.showError('Error', 'Could not send OTP');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
+  Widget _field(String label, String value, ValueChanged<String> onChanged, {bool mobile = false}) => InputCard(
+    key: ValueKey(label),
+    label: label,
+    initial: value,
+    mobile: mobile,
+    keyboard: TextInputType.name,
+    onChanged: onChanged,
+    labelStyle: ts(11, w7, context.c.teal),
+    valueStyle: ts(16, w7, context.c.ink),
+    padding: const EdgeInsets.fromLTRB(12, 9, 12, 14),
+  );
+
+  Widget _segment(String label, bool selected, VoidCallback onTap) => Expanded(
+    child: Semantics(
+      selected: selected,
+      child: Tap(
+        onTap: onTap,
+        color: selected ? context.c.navy : Colors.transparent,
+        radius: 11,
+        child: SizedBox(
+          height: 40,
+          child: Center(child: Text(label, style: ts(14, w6, selected ? Colors.white : context.c.teal))),
+        ),
+      ),
+    ),
+  );
+
+  List<Widget> _form() => [
+    Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: context.c.mint, borderRadius: BorderRadius.circular(13)),
+      child: Row(
+        children: [
+          _segment('Login', !_signUp, () => setState(() => _signUp = false)),
+          _segment('Sign up', _signUp, () => setState(() => _signUp = true)),
+        ],
+      ),
+    ),
+    const SizedBox(height: 19),
+    if (_signUp) _field('FULL NAME', _name, (v) => _name = v),
+    _field('MOBILE NUMBER', _mobile, (v) => _mobile = v, mobile: true),
+    Text('Demo number · No SMS will be sent.', style: ts(12, w6, context.c.muted)),
+    const SizedBox(height: 14),
+    TpButton('Send demo OTP', arrow: true, loading: _loading, onTap: _send),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final c = context.c;
+    if (_signUp) {
+      return NavyPage(
+        kicker: 'ACCOUNT',
+        title: 'Create your account',
+        subtitle: 'Use the sample number to try signing up.',
+        background: c.surface,
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
+        children: _form(),
+      );
+    }
     return Scaffold(
-      body: SingleChildScrollView(
-        child: Column(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
           children: [
-            const AppHeader(
-              leading: AppLogo(size: 48),
-              title: 'Welcome to TwoPay',
-              subtitle: AppStrings.tagline,
-              bottomPadding: 48,
+            Row(
+              children: [
+                const PaleBackButton(),
+                const SizedBox(width: 17),
+                Expanded(child: Text('ACCOUNT', style: ts(10, w7, c.green, spacing: 1.6))),
+                const SquareIcon(TpIcons.user),
+              ],
             ),
             Padding(
-              padding: const EdgeInsets.all(20),
-              child: AppCard(
-                padding: const EdgeInsets.all(20),
-                child: Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(AppStrings.login, style: text.titleLarge),
-                      const SizedBox(height: 16),
-                      AppTextField(
-                        controller: _mobile,
-                        label: AppStrings.enterMobile,
-                        hint: AppStrings.mobileHint,
-                        keyboardType: TextInputType.phone,
-                        maxLength: 10,
-                        digitsOnly: true,
-                        prefixIcon: Icons.phone_outlined,
-                        validator: (v) => (v == null || v.length != 10)
-                            ? 'Enter a valid 10-digit number'
-                            : null,
-                      ),
-                      const SizedBox(height: 24),
-                      AppButton(
-                        label: AppStrings.sendOtp,
-                        loading: _loading,
-                        onPressed: _submit,
-                      ),
-                    ],
-                  ),
-                ),
+              padding: const EdgeInsets.fromLTRB(12, 28, 0, 36),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Log in', style: ts(30, w7, c.inkGreen, height: 1.25)),
+                  const SizedBox(height: 8),
+                  Text('Welcome back', style: ts(14, w4, c.mutedGreen)),
+                ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-              child: Text(
-                AppStrings.copyright,
-                textAlign: TextAlign.center,
-                style: text.bodySmall?.copyWith(color: AppColors.muted),
-              ),
-            ),
+            ..._form(),
           ],
         ),
       ),

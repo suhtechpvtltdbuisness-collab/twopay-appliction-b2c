@@ -1,92 +1,88 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../constants/app_colors.dart';
-import '../../../constants/app_strings.dart';
+import '../../../data/providers.dart';
+import '../../../roots/routes.dart';
+import '../../../widgets/ui.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../providers/profile_provider.dart';
-import '../../../widgets/app_card.dart';
-import '../../../widgets/app_header.dart';
-import '../../../widgets/icon_badge.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mobile = ref.watch(profileMobileProvider);
-    final text = Theme.of(context).textTheme;
-    return Scaffold(
-      body: ListView(
-        padding: EdgeInsets.zero,
-        children: [
-          AppHeader(
-            leading: const CircleAvatar(
-              radius: 34,
-              backgroundColor: AppColors.white,
-              child: Icon(
-                Icons.person_rounded,
-                size: 38,
-                color: AppColors.primary,
+    final c = context.c;
+    final theme = ref.watch(themeProvider);
+    void open(String route) => Navigator.pushNamed(context, route);
+    return GreenPage(
+      back: false,
+      kicker: 'ACCOUNT',
+      title: 'Profile',
+      subtitle: 'Your account',
+      trailing: TpIcons.user,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: c.card,
+            border: Border.all(color: c.greenLine),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('App theme', style: ts(15, w6, c.inkGreen)),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (final choice in AppThemeChoice.values) ...[
+                    if (choice.index > 0) const SizedBox(width: 14),
+                    Expanded(
+                      child: Semantics(
+                        selected: choice == theme,
+                        child: Tap(
+                          onTap: () => ref.read(themeProvider.notifier).select(choice),
+                          color: choice == theme ? c.greenSoft : c.card,
+                          border: choice == theme ? c.green : c.greenLine,
+                          radius: 10,
+                          child: SizedBox(
+                            height: 36,
+                            child: Center(
+                              child: Text(
+                                '${choice.name[0].toUpperCase()}${choice.name.substring(1)}',
+                                style: ts(12, w6, c.inkGreen),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-            ),
-            title: '+91 $mobile',
-            subtitle: 'Customer',
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Support', style: text.titleMedium),
-                const SizedBox(height: 14),
-                const AppCard(
-                  padding: EdgeInsets.symmetric(vertical: 8),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: IconBadge(
-                          icon: Icons.email_outlined,
-                          color: Color(0xFF2563EB),
-                          size: 42,
-                        ),
-                        title: Text(AppStrings.supportEmail),
-                      ),
-                      ListTile(
-                        leading: IconBadge(
-                          icon: Icons.phone_outlined,
-                          color: AppColors.primary,
-                          size: 42,
-                        ),
-                        title: Text(AppStrings.supportPhone),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
-                AppCard(
-                  onTap: () => ref.read(authProvider.notifier).logout(),
-                  child: Row(
-                    children: [
-                      const IconBadge(
-                        icon: Icons.logout_rounded,
-                        color: AppColors.errorRed,
-                        size: 42,
-                      ),
-                      const SizedBox(width: 16),
-                      Text(
-                        AppStrings.logout,
-                        style: text.titleSmall?.copyWith(
-                          color: AppColors.errorRed,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        ),
+        RowCard(title: 'Personal details', onTap: () => open(AppRoutes.personalDetails)),
+        RowCard(title: 'KYC (retailers)', onTap: () => open(AppRoutes.kyc)),
+        RowCard(title: 'Saved billers', onTap: () => open(AppRoutes.savedBillers)),
+        RowCard(
+          title: 'Language',
+          subtitle: 'English • हिन्दी • తెలుగు',
+          onTap: () async {
+            final v = await pickOption(context, 'Select language', ['English', 'हिन्दी', 'తెలుగు']);
+            if (v != null && v != 'English' && context.mounted) {
+              showMessage(context, '$v translation is not available yet');
+            }
+          },
+        ),
+        RowCard(title: 'Help & support', onTap: () => open(AppRoutes.support)),
+        RowCard(
+          title: 'Log out',
+          trailing: const SizedBox.shrink(),
+          onTap: () => ref.read(authProvider.notifier).logout(),
+        ),
+      ],
     );
   }
 }

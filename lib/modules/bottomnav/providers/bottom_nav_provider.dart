@@ -1,13 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Currently selected bottom navigation tab index.
-class BottomNavNotifier extends Notifier<int> {
-  @override
-  int build() => 0;
+enum HomeTab { home, bookings, wallet, history, profile }
 
-  void select(int index) => state = index;
+/// Currently selected bottom navigation tab.
+class BottomNavNotifier extends Notifier<HomeTab> {
+  @override
+  HomeTab build() => HomeTab.home;
+
+  void select(HomeTab tab) => state = tab;
 }
 
-final bottomNavProvider = NotifierProvider.autoDispose<BottomNavNotifier, int>(
+final bottomNavProvider = NotifierProvider<BottomNavNotifier, HomeTab>(
   BottomNavNotifier.new,
 );

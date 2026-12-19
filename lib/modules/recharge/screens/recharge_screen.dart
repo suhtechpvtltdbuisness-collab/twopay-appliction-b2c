@@ -1,130 +1,108 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../constants/app_colors.dart';
-import '../providers/recharge_provider.dart';
-import '../../../utils/snackbar_util.dart';
-import '../../../widgets/app_button.dart';
-import '../../../widgets/app_text_field.dart';
-import '../../../widgets/app_card.dart';
-import '../../../widgets/app_header.dart';
+import '../../../data/demo_data.dart';
+import '../../../data/models.dart';
+import '../../../roots/routes.dart';
+import '../../../widgets/bottom_bar.dart';
+import '../../../widgets/input_card.dart';
+import '../../../widgets/ui.dart';
 
-class RechargeScreen extends ConsumerStatefulWidget {
+class RechargeScreen extends StatefulWidget {
   const RechargeScreen({super.key});
 
   @override
-  ConsumerState<RechargeScreen> createState() => _RechargeScreenState();
+  State<RechargeScreen> createState() => _RechargeScreenState();
 }
 
-class _RechargeScreenState extends ConsumerState<RechargeScreen> {
-  final _mobile = TextEditingController();
-  final _amount = TextEditingController();
+class _RechargeScreenState extends State<RechargeScreen> {
+  String _mobile = demoMobile;
+  String _operator = operators.first;
+  RechargePlan? _plan;
 
-  @override
-  void dispose() {
-    _mobile.dispose();
-    _amount.dispose();
-    super.dispose();
+  Widget _field(TpIcons icon, String label, String value, VoidCallback onTap) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Tap(
+        onTap: onTap,
+        color: c.card,
+        border: c.greenLine,
+        padding: const EdgeInsets.all(11),
+        child: Row(
+          children: [
+            SquareIcon(icon, size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: ts(12, w6, c.mutedGreen)),
+                  const SizedBox(height: 4),
+                  Text(value, style: ts(15, w5, c.inkGreen)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  Future<void> _pay() async {
-    final amount = double.tryParse(_amount.text);
-    if (_mobile.text.length != 10 || amount == null || amount <= 0) {
-      SnackbarUtil.showError('Invalid', 'Enter a valid number and amount');
-      return;
+  void _continue() {
+    FocusScope.of(context).unfocus();
+    if (!isValidMobile(_mobile)) {
+      return showMessage(context, 'Enter a valid 10-digit mobile number');
     }
-    final ok = await ref
-        .read(rechargeProvider.notifier)
-        .submit(_mobile.text, amount);
-    if (!mounted) return;
-    if (ok) {
-      SnackbarUtil.showSuccess('Success', 'Recharge of ₹$amount successful');
-      Navigator.pop(context);
-    }
+    final plan = _plan ?? rechargePlans.first;
+    final order = rechargeOrder(plan, _mobile, _operator);
+    // ₹299 opens the payment-method flow, ₹599 the review flow, as designed.
+    Navigator.pushNamed(
+      context,
+      plan.price == 299 ? AppRoutes.paymentMethods : AppRoutes.review,
+      arguments: order,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(rechargeProvider);
-    final text = Theme.of(context).textTheme;
+    final c = context.c;
     return Scaffold(
-      body: ListView(
-        padding: EdgeInsets.zero,
+      bottomNavigationBar: const TpBottomBar(standalone: true),
+      body: GreenPage(
+        kicker: 'SERVICES',
+        title: 'Mobile recharge',
+        subtitle: 'Prepaid and postpaid',
+        trailing: TpIcons.phone,
+        subtitleGap: 14,
+        headerBottom: 36,
         children: [
-          const AppHeader(
-            title: 'Mobile Recharge',
-            subtitle: 'Top up any prepaid number',
+          InputCard(
+            label: 'Mobile number',
+            initial: _mobile,
+            mobile: true,
+            icon: TpIcons.phone,
+            border: c.greenLine,
+            padding: const EdgeInsets.all(11),
+            labelStyle: ts(12, w6, c.mutedGreen),
+            valueStyle: ts(15, w5, c.inkGreen),
+            onChanged: (v) => _mobile = v,
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                AppCard(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppTextField(
-                        controller: _mobile,
-                        label: 'Mobile number',
-                        hint: '10-digit mobile number',
-                        keyboardType: TextInputType.phone,
-                        maxLength: 10,
-                        digitsOnly: true,
-                        prefixIcon: Icons.phone_outlined,
-                      ),
-                      const SizedBox(height: 16),
-                      Text('Operator', style: text.titleSmall),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        children: [
-                          for (final o in rechargeOperators)
-                            ChoiceChip(
-                              label: Text(o),
-                              labelStyle: text.labelMedium?.copyWith(
-                                color: state.operator == o
-                                    ? AppColors.white
-                                    : AppColors.ink,
-                              ),
-                              selected: state.operator == o,
-                              selectedColor: AppColors.primary,
-                              backgroundColor: AppColors.soft,
-                              checkmarkColor: AppColors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 10,
-                              ),
-                              shape: const StadiumBorder(
-                                side: BorderSide(color: AppColors.line),
-                              ),
-                              onSelected: (_) => ref
-                                  .read(rechargeProvider.notifier)
-                                  .selectOperator(o),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-                      AppTextField(
-                        controller: _amount,
-                        label: 'Amount (₹)',
-                        hint: 'e.g. 299',
-                        keyboardType: TextInputType.number,
-                        digitsOnly: true,
-                        prefixIcon: Icons.currency_rupee,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-                AppButton(
-                  label: 'Recharge Now',
-                  loading: state.loading,
-                  onPressed: _pay,
-                ),
-              ],
+          _field(TpIcons.chevronRight, 'Operator', '$_operator · demo operator', () async {
+            final v = await pickOption(context, 'Select operator', operators);
+            if (v != null) setState(() => _operator = v);
+          }),
+          const SectionTitle('Popular plans'),
+          for (final p in rechargePlans)
+            RowCard(
+              title: '₹${p.price}',
+              subtitle: 'Sample plan details',
+              vertical: 15,
+              selected: _plan == p,
+              trailing: const SizedBox.shrink(),
+              onTap: () => setState(() => _plan = p),
             ),
-          ),
+          TpButton('Continue to pay', kind: ButtonKind.green, onTap: _continue),
+          const SizedBox(height: 2),
+          if (_plan != null) Text('${_plan!.data} · ${_plan!.benefits}', textAlign: TextAlign.center, style: ts(11, w4, c.mutedGreen)),
         ],
       ),
     );

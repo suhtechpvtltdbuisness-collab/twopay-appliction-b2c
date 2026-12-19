@@ -15,7 +15,7 @@ class SessionManager {
       final prefs = await SharedPreferencesService.getInstance();
       await prefs.clear();
       AppRoutes.navigatorKey.currentState?.pushNamedAndRemoveUntil(
-        AppRoutes.login,
+        AppRoutes.welcome,
         (_) => false,
       );
     } finally {

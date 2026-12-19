@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import '../constants/app_colors.dart'; // adjust import if needed
-import 'theme/app_text_size.dart';
 
 class ToastUtil {
   static void showSuccess(String message) {
@@ -11,7 +10,7 @@ class ToastUtil {
       gravity: ToastGravity.BOTTOM,
       backgroundColor: AppColors.successGreen,
       textColor: AppColors.white,
-      fontSize: AppTextSize.md,
+      fontSize: 14,
     );
   }
 
@@ -22,7 +21,7 @@ class ToastUtil {
       gravity: ToastGravity.BOTTOM,
       backgroundColor: AppColors.errorRed,
       textColor: AppColors.white,
-      fontSize: AppTextSize.md,
+      fontSize: 14,
     );
   }
 
@@ -33,7 +32,7 @@ class ToastUtil {
       gravity: ToastGravity.BOTTOM,
       backgroundColor: Colors.orangeAccent,
       textColor: AppColors.white,
-      fontSize: AppTextSize.md,
+      fontSize: 14,
     );
   }
 
@@ -44,7 +43,7 @@ class ToastUtil {
       gravity: ToastGravity.BOTTOM,
       backgroundColor: Colors.blueAccent,
       textColor: AppColors.white,
-      fontSize: AppTextSize.md,
+      fontSize: 14,
     );
   }
 }

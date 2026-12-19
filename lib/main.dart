@@ -1,29 +1,83 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sizer/sizer.dart';
 import 'constants/app_strings.dart';
-import 'utils/theme/app_theme.dart';
+import 'data/providers.dart';
 import 'roots/routes.dart';
 import 'utils/snackbar_util.dart';
+import 'utils/theme/app_theme.dart';
 
 void main() {
   runApp(const ProviderScope(child: MyApp()));
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerWidget {
   const MyApp({super.key});
 
   @override
+  Widget build(BuildContext context, WidgetRef ref) => MaterialApp(
+    title: AppStrings.appName,
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.of(ref.watch(themeProvider)),
+    navigatorKey: AppRoutes.navigatorKey,
+    scaffoldMessengerKey: SnackbarUtil.messengerKey,
+    initialRoute: AppRoutes.splash,
+    onGenerateRoute: AppRoutes.generate,
+    // The layouts are pixel-matched, so cap very large system font sizes.
+    builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+      // Default for the white screens; navy screens override it.
+      value: Theme.of(context).brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      // The layouts are pixel-matched, so cap very large system font sizes.
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.15,
+        child: kIsWeb ? PhoneFrame(child: child!) : child!,
+      ),
+    ),
+  );
+}
+
+/// On a wide browser window, shows the app at the Figma phone size.
+class PhoneFrame extends StatelessWidget {
+  final Widget child;
+  const PhoneFrame({super.key, required this.child});
+
+  @override
   Widget build(BuildContext context) {
-    return Sizer(
-      builder: (context, orientation, screenType) => MaterialApp(
-        title: AppStrings.appName,
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        navigatorKey: AppRoutes.navigatorKey,
-        scaffoldMessengerKey: SnackbarUtil.messengerKey,
-        initialRoute: AppRoutes.splash,
-        onGenerateRoute: AppRoutes.generate,
+    final media = MediaQuery.of(context);
+    if (media.size.width <= 500) {
+      // A browser has no status bar, so keep headers off the top edge.
+      const top = 16.0;
+      if (media.padding.top >= top) return child;
+      return MediaQuery(
+        data: media.copyWith(
+          padding: media.padding.copyWith(top: top),
+          viewPadding: media.viewPadding.copyWith(top: top),
+        ),
+        child: child,
+      );
+    }
+    final size = Size(390, media.size.height.clamp(0, 844));
+    const insets = EdgeInsets.only(top: 44, bottom: 20);
+    return ColoredBox(
+      color: const Color(0xFFDDE3EA),
+      child: Center(
+        child: SizedBox.fromSize(
+          size: size,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(28),
+            child: MediaQuery(
+              data: media.copyWith(
+                size: size,
+                padding: insets,
+                viewPadding: insets,
+              ),
+              child: child,
+            ),
+          ),
+        ),
       ),
     );
   }
