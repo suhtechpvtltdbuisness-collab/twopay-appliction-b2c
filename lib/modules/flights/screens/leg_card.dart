@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../data/models.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
+import '../providers/flights_provider.dart';
 
 class LegCard extends StatelessWidget {
   final Leg leg;
@@ -11,7 +11,9 @@ class LegCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final date = '${shortDate(leg.date)} ${leg.date.year}'.toUpperCase();
+    final f = leg.offer;
+    final day = ist(f.departureAt);
+    final date = '${shortDate(day)} ${day.year}'.toUpperCase();
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 9),
@@ -22,9 +24,10 @@ class LegCard extends StatelessWidget {
         children: [
           Text('${isReturn ? 'RETURN' : 'OUTBOUND'} · $date', style: ts(10, w7, c.teal)),
           const SizedBox(height: 7),
-          Text('${leg.from.code}  →  ${leg.to.code}', style: ts(21, w7, c.ink)),
+          Text('${f.from}  →  ${f.to}', style: ts(21, w7, c.ink)),
           const SizedBox(height: 4),
-          Text('${leg.flight.airline} ${leg.flight.number} · ${leg.flight.depart}–${leg.flight.arrive}', style: ts(12, w6, c.muted)),
+          Text('${f.airline} ${f.number} · ${clock(f.departureAt)}–${clock(f.arrivalAt)}', style: ts(12, w6, c.muted)),
+          if (leg.seats.isNotEmpty) Text('Seats ${leg.seats.map((s) => s.number).join(', ')}', style: ts(12, w6, c.muted)),
         ],
       ),
     );

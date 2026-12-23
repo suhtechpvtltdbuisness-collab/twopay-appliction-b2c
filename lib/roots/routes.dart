@@ -60,6 +60,13 @@ class AppRoutes {
   static const faqs = '/support/faqs';
   static const raiseTicket = '/support/ticket';
   static const requestRecorded = '/support/recorded';
+  static const myTickets = '/support/tickets';
+  static const ticketDetail = '/support/tickets/detail';
+  static const contactUs = '/support/contact';
+  static const complaints = '/support/complaints';
+  static const savedPassengers = '/profile/passengers';
+  static const billers = '/bills/billers';
+  static const biller = '/bills/biller';
 
   static Route<dynamic> generate(RouteSettings s) {
     final args = s.arguments;
@@ -69,7 +76,7 @@ class AppRoutes {
       welcome => const WelcomeScreen(),
       login => const LoginScreen(),
       signup => const LoginScreen(signUp: true),
-      otp => OtpScreen(mobile: args as String? ?? ''),
+      otp => OtpScreen(args: args as OtpArgs),
       home => const MainShell(),
       flights => const FlightSearchScreen(),
       airports => AirportsScreen(isFrom: args as bool),
@@ -81,17 +88,17 @@ class AppRoutes {
       passengers => const PassengersScreen(),
       fare => const FareScreen(),
       flightPayment => const FlightPaymentScreen(),
-      confirmed => ConfirmedScreen(booking: args as Booking),
-      ticket => TicketScreen(booking: args as Booking),
+      confirmed => ConfirmedScreen(orderId: args as String),
+      ticket => TicketScreen(orderId: args as String),
       bookings => const BookingsScreen(),
       buses => const BusesScreen(),
       recharge => const RechargeScreen(),
       bills => const BillsScreen(),
-      review => ReviewScreen(order: args as PaymentOrder),
-      paid => PaidScreen(order: args as PaymentOrder),
-      paymentMethods => PaymentMethodsScreen(order: args as PaymentOrder),
-      success => SuccessScreen(order: args as PaymentOrder),
-      receipt => ReceiptScreen(order: args as PaymentOrder),
+      review => ReviewScreen(orderId: args as String),
+      paid => PaidScreen(orderId: args as String),
+      paymentMethods => PaymentMethodsScreen(draft: args as BillDraft),
+      success => SuccessScreen(orderId: args as String),
+      receipt => TicketScreen(orderId: args as String),
       personalDetails => const PersonalDetailsScreen(),
       kyc => const KycScreen(),
       savedBillers => const SavedBillersScreen(),
@@ -101,6 +108,13 @@ class AppRoutes {
       requestRecorded => switch (args as (String, String)) {
         (final reference, final category) => RequestRecordedScreen(reference: reference, category: category),
       },
+      myTickets => const MyTicketsScreen(),
+      ticketDetail => TicketDetailScreen(id: args as String),
+      contactUs => const ContactScreen(),
+      complaints => ComplaintsScreen(txnRefId: args as String? ?? ''),
+      savedPassengers => const SavedPassengersScreen(),
+      billers => BillersScreen(category: args as BillCategory),
+      biller => BillerScreen(billerId: args as String),
       _ => const WelcomeScreen(),
     };
     return MaterialPageRoute(builder: (_) => page, settings: s);

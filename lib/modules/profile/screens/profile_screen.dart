@@ -65,7 +65,8 @@ class ProfileScreen extends ConsumerWidget {
         ),
         RowCard(title: 'Personal details', onTap: () => open(AppRoutes.personalDetails)),
         RowCard(title: 'KYC (retailers)', onTap: () => open(AppRoutes.kyc)),
-        RowCard(title: 'Saved billers', onTap: () => open(AppRoutes.savedBillers)),
+        RowCard(title: 'Saved passengers', onTap: () => open(AppRoutes.savedPassengers)),
+        RowCard(title: 'My bill payments', onTap: () => open(AppRoutes.savedBillers)),
         RowCard(
           title: 'Language',
           subtitle: 'English • हिन्दी • తెలుగు',

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
@@ -16,12 +15,16 @@ class SeatsScreen extends ConsumerWidget {
     final c = context.c;
     final d = ref.watch(flightsProvider);
     final flights = ref.read(flightsProvider.notifier);
-    final flight = (leg == 0 ? d.outbound : d.inbound)!;
-    final seats = flight.seats;
-    final complete = seats.length == d.travellers.length;
+    final flight = leg == 0 ? d.outbound : d.inbound;
+    // The draft is cleared when the search changes or the session ends.
+    if (flight == null) return const Scaffold(body: SizedBox.shrink());
+    final seats = [for (final s in flight.seats) s.number];
+    final map = ref.watch(flightSeatsProvider(flight.offer.quoteId));
+    final complete = seats.length == d.seatCount;
+    // Choosing seats is optional: take one for everybody, or none.
+    final canContinue = complete || seats.isEmpty;
     final word = leg == 0 ? 'outbound' : 'return';
-    final demo = leg == 0 ? const ['12A', '12B'] : const ['8D', '8E'];
-    final suggested = complete ? null : demo.where((s) => !seats.contains(s)).firstOrNull;
+    final extra = flight.seats.fold(0, (s, seat) => s + seat.farePaise - flight.offer.farePaise);
     final sub = ts(12.5, w6, c.onNavySub);
 
     Widget legend(Color fill, Color border, String text) => Row(
@@ -50,8 +53,8 @@ class SeatsScreen extends ConsumerWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('${flight.from.code} → ${flight.to.code}', style: sub),
-            Text('${flight.flight.airline} · ${flight.flight.number}', style: sub),
+            Text('${flight.offer.from} → ${flight.offer.to}', style: sub),
+            Text('${flight.offer.airline} · ${flight.offer.number}', style: sub),
           ],
         ),
       ),
@@ -68,11 +71,20 @@ class SeatsScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
-        SeatMap(
-          occupied: leg == 0 ? outboundOccupied : returnOccupied,
-          selected: seats,
-          suggested: suggested,
-          onTap: (s) => flights.toggleSeat(s, leg: leg),
+        ...asyncList(
+          map,
+          onRetry: () => ref.invalidate(flightSeatsProvider(flight.offer.quoteId)),
+          data: (list) => [
+            if (list.isEmpty)
+              const InfoCard(label: 'SEATS', value: 'Seat selection is not available', note: 'The airline assigns seats at check-in.')
+            else
+              SeatMap(
+                seats: list,
+                selected: seats,
+                baseFarePaise: flight.offer.farePaise,
+                onTap: (s) => flights.toggleSeat(s, leg: leg),
+              ),
+          ],
         ),
         const SizedBox(height: 10),
         Container(
@@ -98,12 +110,12 @@ class SeatsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 5),
-              for (final (i, p) in d.travellers.indexed)
+              for (var i = 0; i < d.seatCount; i++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(
                     children: [
-                      Expanded(child: Text('0${i + 1}  ${p.name}', style: ts(12.5, w6, c.muted))),
+                      Expanded(child: Text('0${i + 1}  ${d.travellers[i].name.isEmpty ? 'Passenger ${i + 1}' : d.travellers[i].name}', style: ts(12.5, w6, c.muted))),
                       Text(i < seats.length ? seats[i] : 'Not selected', style: ts(12.5, w7, i < seats.length ? c.teal : c.muted)),
                     ],
                   ),
@@ -111,13 +123,13 @@ class SeatsScreen extends ConsumerWidget {
               Divider(height: 9, color: c.line),
               Row(
                 children: [
-                  Expanded(child: Text('Seat charges · $word', style: ts(13, w7, c.ink))),
-                  Text(rupees(flight.seatCharges), style: ts(17, w7, c.teal)),
+                  Expanded(child: Text('Extra seat charges · $word', style: ts(13, w7, c.ink))),
+                  Text(money(extra), style: ts(17, w7, c.teal)),
                 ],
               ),
               const SizedBox(height: 2),
               Text(
-                suggested != null ? 'Demo: tap outlined seat $suggested.' : complete ? 'Both travellers have seats.' : 'Choose one more seat.',
+                complete ? 'Every traveller has a seat.' : seats.isEmpty ? 'Seats are optional.' : 'Choose ${d.seatCount - seats.length} more, or clear.',
                 style: ts(11, w6, c.muted),
               ),
             ],
@@ -136,8 +148,14 @@ class SeatsScreen extends ConsumerWidget {
           const SizedBox(height: 7),
         ],
         TpButton(
-          !complete ? 'Select a seat for each traveller' : leg == 0 && d.roundTrip ? 'Confirm outbound seats' : 'Continue to passenger details',
-          onTap: complete ? next : null,
+          !canContinue
+              ? 'Select a seat for each traveller'
+              : seats.isEmpty
+              ? 'Continue without seats'
+              : leg == 0 && d.roundTrip
+              ? 'Confirm outbound seats'
+              : 'Continue to passenger details',
+          onTap: canContinue ? next : null,
         ),
       ],
     );
@@ -152,38 +170,41 @@ class SavedSeatsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
     final d = ref.watch(flightsProvider);
-    final leg = d.outbound!;
+    final leg = d.outbound;
+    if (leg == null) return const Scaffold(body: SizedBox.shrink());
+    final map = ref.watch(flightSeatsProvider(leg.offer.quoteId));
     return NavyPage(
       back: false,
       kicker: 'TWOPAY  /  SAVED SEATS',
       title: 'Saved outbound seats',
       titleSize: 26,
-      subtitle: '${leg.flight.airline} ${leg.flight.number}   ·   ${leg.from.code} → ${leg.to.code}   ·   ${shortDate(leg.date).split(', ').last.replaceAll(' 2026', '')}',
+      subtitle: '${leg.offer.airline} ${leg.offer.number}   ·   ${leg.offer.from} → ${leg.offer.to}   ·   ${shortDate(ist(leg.offer.departureAt))}',
       padding: const EdgeInsets.fromLTRB(24, 21, 24, 24),
       children: [
-        SeatMap(occupied: outboundOccupied, selected: leg.seats),
+        ...asyncList(
+          map,
+          onRetry: () => ref.invalidate(flightSeatsProvider(leg.offer.quoteId)),
+          data: (list) => [
+            SeatMap(seats: list, selected: [for (final s in leg.seats) s.number], baseFarePaise: leg.offer.farePaise),
+          ],
+        ),
         const SizedBox(height: 17),
         Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(16)),
           child: Column(
             children: [
-              for (final (i, p) in d.travellers.indexed)
+              if (leg.seats.isEmpty) Text('No seats chosen', style: ts(13, w6, c.muted)),
+              for (final s in leg.seats)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: Row(
                     children: [
-                      Expanded(child: Text(p.name, style: ts(15, w7, c.ink))),
-                      Text(i < leg.seats.length ? leg.seats[i] : '—', style: ts(15, w7, c.teal)),
+                      Expanded(child: Text(s.number, style: ts(15, w7, c.ink))),
+                      Text(money(s.farePaise), style: ts(15, w7, c.teal)),
                     ],
                   ),
                 ),
-              Row(
-                children: [
-                  Expanded(child: Text('Outbound seat charges', style: ts(13, w6, c.muted))),
-                  Text(rupees(leg.seatCharges), style: ts(15, w7, c.teal)),
-                ],
-              ),
             ],
           ),
         ),

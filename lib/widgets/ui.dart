@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../roots/routes.dart';
 import '../utils/theme/app_theme.dart';
 import '../utils/theme/palette.dart';
@@ -598,3 +599,38 @@ void showMessage(BuildContext context, String message) {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
 }
+
+/// The widgets for a loading, failed or loaded request.
+List<Widget> asyncList<T>(
+  AsyncValue<T> value, {
+  required VoidCallback onRetry,
+  required List<Widget> Function(T data) data,
+}) => value.when(
+  skipLoadingOnRefresh: false,
+  loading: () => const [Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))],
+  error: (e, _) => [
+    InfoCard(label: 'COULD NOT LOAD', value: '$e', note: 'Check your connection and try again.'),
+    TpButton('Retry', onTap: onRetry),
+  ],
+  data: data,
+);
+
+/// Runs an API call, showing its failure. Returns false when it failed.
+Future<bool> attempt(BuildContext context, Future<void> Function() action) async {
+  try {
+    await action();
+    return true;
+  } catch (e) {
+    if (context.mounted) showMessage(context, '$e');
+    return false;
+  }
+}
+
+/// A date picker limited to the given range.
+Future<DateTime?> pickDate(BuildContext context, {required DateTime initial, required DateTime first, required DateTime last}) =>
+    showDatePicker(
+      context: context,
+      initialDate: initial.isBefore(first) ? first : initial.isAfter(last) ? last : initial,
+      firstDate: first,
+      lastDate: last,
+    );

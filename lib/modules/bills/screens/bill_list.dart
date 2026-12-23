@@ -1,25 +1,40 @@
 import 'package:flutter/material.dart';
-import '../../../data/demo_data.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
 
-/// The five bill categories, shared by the Wallet tab and the Bills screen.
-class BillList extends StatelessWidget {
+/// The Bharat Connect categories, shared by the Wallet tab and the Bills screen.
+class BillList extends ConsumerWidget {
   const BillList({super.key});
 
-  static const icons = [TpIcons.zap, TpIcons.drop, TpIcons.flame, TpIcons.wifi, TpIcons.bus];
+  static TpIcons icon(String category) => switch (category) {
+    'electricity' => TpIcons.zap,
+    'water' => TpIcons.drop,
+    'gas' || 'lpg-gas' => TpIcons.flame,
+    'broadband' || 'broadband-postpaid' => TpIcons.wifi,
+    'fastag' => TpIcons.bus,
+    'mobile-prepaid' || 'mobile-postpaid' || 'landline-postpaid' => TpIcons.phone,
+    _ => TpIcons.ticket,
+  };
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (final (i, b) in billCategories.indexed)
-        RowCard(
-          icon: icons[i],
-          title: b.name,
-          subtitle: 'Choose biller',
-          vertical: 15,
-          onTap: () => Navigator.pushNamed(context, AppRoutes.review, arguments: billOrder(b)),
-        ),
-    ],
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: asyncList(
+      ref.watch(billCategoriesProvider),
+      onRetry: () => ref.invalidate(billCategoriesProvider),
+      data: (categories) => [
+        // A category without billers cannot be paid yet.
+        for (final b in categories.where((c) => c.billers.isNotEmpty))
+          RowCard(
+            icon: icon(b.id),
+            title: b.name,
+            subtitle: 'Choose biller',
+            vertical: 15,
+            onTap: () => Navigator.pushNamed(context, AppRoutes.billers, arguments: b),
+          ),
+      ],
+    ),
   );
 }

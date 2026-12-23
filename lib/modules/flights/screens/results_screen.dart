@@ -23,28 +23,28 @@ class ResultsScreen extends ConsumerWidget {
     return NavyPage(
       kicker: leg == 1 ? 'ROUND TRIP  /  RETURN' : d.roundTrip ? 'ROUND TRIP  /  OUTBOUND' : 'ONE WAY  /  FLIGHTS',
       title: leg == 0 ? 'Flight results' : 'Return flights',
-      subtitle: '${from.code} → ${to.code}   ·   $date   ·   ${d.travellers.length} adults',
+      subtitle: '${from.code} → ${to.code}   ·   $date   ·   ${d.headLabel}',
       padding: const EdgeInsets.fromLTRB(24, 23, 24, 20),
       children: [
-        ...results.when(
-          loading: () => [const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))],
-          error: (_, _) => [TpButton('Could not load flights. Retry', onTap: () => ref.invalidate(flightResultsProvider(leg)))],
+        ...asyncList(
+          results,
+          onRetry: () => ref.invalidate(flightResultsProvider(leg)),
           data: (flights) => [
-            Text('${flights.length} nonstop flights  ·  Fare per adult, incl. GST', style: ts(12, w6, c.muted)),
+            if (flights.isEmpty)
+              const InfoCard(label: 'NO FLIGHTS', value: 'Nothing found for this date', note: 'Try another date or route.')
+            else
+              Text('${flights.length} flights  ·  Fare per adult', style: ts(12, w6, c.muted)),
             const SizedBox(height: 13),
-            for (final (i, f) in flights.indexed)
+            for (final f in flights)
               _FlightCard(
                 f,
-                // The demo wires only the first result.
-                onSelect: i != 0 ? null : () {
+                onSelect: () {
                   ref.read(flightsProvider.notifier).chooseFlight(f, leg: leg);
                   Navigator.pushNamed(context, AppRoutes.seats, arguments: leg);
                 },
               ),
             const SizedBox(height: 8),
-            if (leg == 0)
-              Text('Select the IndiGo result to try the seat-selection demo.', style: ts(11, w6, c.muted))
-            else
+            if (leg == 1)
               TpButton('View saved outbound seats', kind: ButtonKind.mint, onTap: () => Navigator.pushNamed(context, AppRoutes.savedSeats)),
           ],
         ),
@@ -54,14 +54,13 @@ class ResultsScreen extends ConsumerWidget {
 }
 
 class _FlightCard extends StatelessWidget {
-  final Flight f;
-  final VoidCallback? onSelect;
-  const _FlightCard(this.f, {this.onSelect});
+  final FlightOffer f;
+  final VoidCallback onSelect;
+  const _FlightCard(this.f, {required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final enabled = onSelect != null;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 14, 13, 11),
@@ -69,7 +68,7 @@ class _FlightCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${f.airline} · ${f.number}', style: ts(12, w7, c.teal)),
+          Text('${f.airline} · ${f.number}${f.refundable ? ' · Refundable' : ''}', style: ts(12, w7, c.teal)),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -77,14 +76,14 @@ class _FlightCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FittedBox(fit: BoxFit.scaleDown, child: Text('${f.depart}  →  ${f.arrive}', style: ts(21, w7, c.ink))),
+                    FittedBox(fit: BoxFit.scaleDown, child: Text('${clock(f.departureAt)}  →  ${clock(f.arrivalAt)}', style: ts(21, w7, c.ink))),
                     const SizedBox(height: 4),
-                    Text('${f.duration}  ·  Nonstop  ·  Economy', style: ts(11.5, w6, c.muted)),
+                    Text('${span(f.departureAt, f.arrivalAt)}  ·  ${f.baggage}', style: ts(11.5, w6, c.muted)),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              Text(rupees(f.fareWithGst), style: ts(19, w7, c.ink)),
+              Text(money(f.farePaise), style: ts(19, w7, c.ink)),
             ],
           ),
           const SizedBox(height: 8),
@@ -92,14 +91,15 @@ class _FlightCard extends StatelessWidget {
             alignment: Alignment.centerRight,
             child: Tap(
               onTap: onSelect,
-              color: enabled ? c.navy : c.line.withValues(alpha: 0.5),
+              color: c.navy,
               radius: 10,
-              padding: EdgeInsets.symmetric(horizontal: enabled ? 17 : 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(enabled ? 'Select flight' : 'Comparison fare', style: ts(14, w6, enabled ? Colors.white : c.muted)),
-                  if (enabled) ...[const SizedBox(width: 9), const TpIcon(TpIcons.arrowRight, color: Colors.white, size: 13)],
+                  Text('Select flight', style: ts(14, w6, Colors.white)),
+                  const SizedBox(width: 9),
+                  const TpIcon(TpIcons.arrowRight, color: Colors.white, size: 13),
                 ],
               ),
             ),

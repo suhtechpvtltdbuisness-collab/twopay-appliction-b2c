@@ -1,54 +1,55 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/api_service.dart';
 import '../services/sharedpreferences_service.dart';
 import '../utils/theme/palette.dart';
-import 'demo_data.dart';
 import 'models.dart';
 import 'repository.dart';
 
 final repositoryProvider = Provider<TwoPayRepository>(
-  (ref) => const MockRepository(),
+  (ref) => TwoPayRepository(ApiService.dio),
 );
 
-class BookingsNotifier extends Notifier<List<Booking>> {
-  @override
-  List<Booking> build() => [
-    Booking('TP7K2Q', [
-      Leg(outboundFlights.first, hyderabad, delhi, departureDate, const ['12A', '12B']),
-      Leg(returnFlights.first, delhi, hyderabad, returnDate, const ['8D', '8E']),
-    ], passengers),
-    Booking('TP4M8R', [
-      Leg(outboundFlights.first, hyderabad, delhi, departureDate, const ['12A', '12B']),
-    ], passengers),
-  ];
+TwoPayRepository _repo(Ref ref) => ref.watch(repositoryProvider);
 
-  void save(Booking booking) => state = [
-    for (final b in state)
-      if (b.reference == booking.reference) booking else b,
-  ];
-}
+// Account data is auto-disposed, so it reloads on the next visit and never
+// outlives the screens of the user who loaded it.
+final profileProvider = FutureProvider.autoDispose<User>((ref) => _repo(ref).me());
 
-final bookingsProvider = NotifierProvider<BookingsNotifier, List<Booking>>(
-  BookingsNotifier.new,
+/// All orders, or one `FLIGHT`/`BUS`/`RECHARGE`/`BILL` type and journey view.
+final ordersProvider = FutureProvider.autoDispose.family<List<Order>, ({String type, String view})>(
+  (ref, f) => _repo(ref).orders(type: f.type, view: f.view),
+);
+const allOrders = (type: '', view: '');
+
+final orderProvider = FutureProvider.autoDispose.family<Order, String>((ref, id) => _repo(ref).order(id));
+
+final orderOffersProvider = FutureProvider.autoDispose.family<List<Offer>, String>(
+  (ref, id) => _repo(ref).orderOffers(id),
 );
 
-class HistoryNotifier extends Notifier<List<Activity>> {
-  @override
-  List<Activity> build() {
-    final bus = busOrder(boardingPoints.first, 'L1');
-    return [
-      const Activity(ActivityType.flight, 'Flight HYD → DEL', 'Sample • Confirmed', bookingReference: 'TP7K2Q'),
-      Activity(ActivityType.bill, 'Electricity bill • ₹1,240', 'Sample • Successful', order: billOrder(billCategories.first)),
-      Activity(ActivityType.bus, 'Bus booking • ₹650', 'Sample • Refund in progress', pending: true, order: bus),
-      Activity(ActivityType.recharge, 'Mobile recharge • ₹299', 'Sample • Successful', order: rechargeOrder(rechargePlans.first, demoMobile, 'Airtel')),
-    ];
-  }
-
-  void add(Activity activity) => state = [activity, ...state];
-}
-
-final historyProvider = NotifierProvider<HistoryNotifier, List<Activity>>(
-  HistoryNotifier.new,
+final savedPassengersProvider = FutureProvider.autoDispose<List<SavedPassenger>>(
+  (ref) => _repo(ref).passengers(),
 );
+
+final ticketsProvider = FutureProvider.autoDispose<List<Ticket>>((ref) => _repo(ref).tickets());
+final ticketProvider = FutureProvider.autoDispose.family<Ticket, String>((ref, id) => _repo(ref).ticket(id));
+final complaintsProvider = FutureProvider.autoDispose<List<Complaint>>((ref) => _repo(ref).complaints());
+
+// Public content.
+final airportsProvider = FutureProvider.autoDispose<List<Airport>>((ref) => _repo(ref).airports());
+final busCitiesProvider = FutureProvider.autoDispose<List<String>>((ref) => _repo(ref).busCities());
+final operatorsProvider = FutureProvider.autoDispose<List<Operator>>((ref) => _repo(ref).operators());
+final plansProvider = FutureProvider.autoDispose.family<List<Plan>, String>((ref, id) => _repo(ref).plans(id));
+final billCategoriesProvider = FutureProvider.autoDispose<List<BillCategory>>(
+  (ref) => _repo(ref).billCategories(),
+);
+final billerProvider = FutureProvider.autoDispose.family<Biller, String>((ref, id) => _repo(ref).biller(id));
+final billerPlansProvider = FutureProvider.autoDispose.family<List<BillerPlan>, String>(
+  (ref, id) => _repo(ref).billerPlans(id),
+);
+final offersProvider = FutureProvider.autoDispose<List<Offer>>((ref) => _repo(ref).offers());
+final destinationsProvider = FutureProvider.autoDispose<List<String>>((ref) => _repo(ref).destinations());
+final faqsProvider = FutureProvider.autoDispose<List<Faq>>((ref) => _repo(ref).faqs());
 
 class ThemeNotifier extends Notifier<AppThemeChoice> {
   static const _key = 'app_theme';

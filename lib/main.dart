@@ -9,7 +9,9 @@ import 'utils/snackbar_util.dart';
 import 'utils/theme/app_theme.dart';
 
 void main() {
-  runApp(const ProviderScope(child: MyApp()));
+  // A failed call shows its error with a retry button instead of being
+  // repeated in the background.
+  runApp(ProviderScope(retry: (_, _) => null, child: const MyApp()));
 }
 
 class MyApp extends ConsumerWidget {

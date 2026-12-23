@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
 import '../../../data/models.dart';
+import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
 
-/// 3-3 cabin, rows 8-14.
+/// The cabin as the airline reports it: seats such as `12C`, six across.
 class SeatMap extends StatelessWidget {
-  final Set<String> occupied;
+  final List<Seat> seats;
   final List<String> selected;
-  final String? suggested;
-  final ValueChanged<String>? onTap;
 
-  const SeatMap({super.key, required this.occupied, required this.selected, this.suggested, this.onTap});
+  /// The fare without a seat choice. Dearer seats are marked premium.
+  final int baseFarePaise;
+  final ValueChanged<Seat>? onTap;
+
+  const SeatMap({super.key, required this.seats, required this.selected, required this.baseFarePaise, this.onTap});
+
+  static final _number = RegExp(r'^(\d+)([A-Z])$');
 
   @override
   Widget build(BuildContext context) {
@@ -25,11 +30,26 @@ class SeatMap extends StatelessWidget {
     );
     Widget letter(String l) => Center(child: Text(l, style: ts(11, w7, c.muted)));
 
+    final byId = {for (final s in seats) s.number: s};
+    final rows = <int>{};
+    final letters = <String>{};
+    for (final s in seats) {
+      final match = _number.firstMatch(s.number);
+      if (match == null) continue;
+      rows.add(int.parse(match[1]!));
+      letters.add(match[2]!);
+    }
+    final columns = letters.toList()..sort();
+    final half = (columns.length + 1) ~/ 2;
+    final left = columns.take(half), right = columns.skip(half);
+    final premiums = {for (final s in seats) if (s.farePaise > baseFarePaise) s.farePaise - baseFarePaise}.toList()..sort();
+
     Widget seat(String id) {
-      final taken = occupied.contains(id);
+      final data = byId[id];
+      if (data == null) return const SizedBox(height: 38);
+      final taken = !data.available;
       final chosen = selected.contains(id);
-      final premium = isPremiumSeat(id);
-      final hint = id == suggested;
+      final premium = data.farePaise > baseFarePaise;
       final (bg, border, fg) = chosen
           ? (const Color(0xFF17644F), const Color(0xFF17644F), Colors.white)
           : taken
@@ -44,14 +64,14 @@ class SeatMap extends StatelessWidget {
         excludeSemantics: true,
         child: GestureDetector(
           key: ValueKey('seat-$id'),
-          onTap: taken || onTap == null ? null : () => onTap!(id),
+          onTap: taken || onTap == null ? null : () => onTap!(data),
           child: Container(
             height: 31,
             margin: const EdgeInsets.only(bottom: 7),
             decoration: BoxDecoration(
               color: bg,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: hint ? c.teal : border, width: hint ? 2 : 1),
+              border: Border.all(color: border),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -91,7 +111,7 @@ class SeatMap extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          row([letter('A'), letter('B'), letter('C')], const SizedBox(), [letter('D'), letter('E'), letter('F')]),
+          row([for (final l in left) letter(l)], const SizedBox(), [for (final l in right) letter(l)]),
           const SizedBox(height: 6),
           Stack(
             children: [
@@ -103,17 +123,20 @@ class SeatMap extends StatelessWidget {
               ),
               Column(
                 children: [
-                  for (var n = 8; n <= 14; n++)
+                  for (final n in rows.toList()..sort())
                     row(
-                      [seat('${n}A'), seat('${n}B'), seat('${n}C')],
+                      [for (final l in left) seat('$n$l')],
                       SizedBox(height: 38, child: Center(child: Text('$n', style: ts(11, w7, c.muted)))),
-                      [seat('${n}D'), seat('${n}E'), seat('${n}F')],
+                      [for (final l in right) seat('$n$l')],
                     ),
                 ],
               ),
             ],
           ),
-          Text('Premium ₹650 each  ·  Standard seats included', style: ts(10, w6, c.muted)),
+          Text(
+            premiums.isEmpty ? 'All seats at the quoted fare' : 'Premium seats from ${money(premiums.first)} extra',
+            style: ts(10, w6, c.muted),
+          ),
         ],
       ),
     );

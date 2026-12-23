@@ -11,7 +11,7 @@ class ApiService {
           BaseOptions(
             baseUrl: ApiConstants.baseUrl,
             connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 30),
             headers: {
               "Accept": "application/json",
               "Content-Type": "application/json",
@@ -21,99 +21,107 @@ class ApiService {
         ..interceptors.add(
           InterceptorsWrapper(
             onRequest: (options, handler) async {
-              final startTime = DateTime.now();
-              options.extra['startTime'] = startTime;
-              // Load token from SharedPreferences
               final prefs = await SharedPreferencesService.getInstance();
               final token = prefs.getString(AppKeys.token);
-
-              // Add Bearer token if available
               if (token != null && token.isNotEmpty) {
                 options.headers['Authorization'] = 'Bearer $token';
-                appLog("🔐 Bearer Token attached");
               }
-
-              appLog("📤 REQUEST → ${options.method} ${options.uri}");
-              appLog("🔸 Headers: ${options.headers}");
-              appLog("🔸 Data: ${options.data}");
-              appLog("⏱️ Started at: $startTime");
-
-              return handler.next(options);
+              // Bodies and headers carry OTPs, tokens and personal details, so
+              // they are never logged.
+              appLog("📤 ${options.method} ${options.path}");
+              handler.next(options);
             },
-
             onResponse: (response, handler) {
-              final startTime =
-                  response.requestOptions.extra['startTime'] as DateTime?;
-              final duration = startTime != null
-                  ? DateTime.now().difference(startTime)
-                  : null;
-              appLog(
-                "✅ RESPONSE ← ${response.statusCode} ${response.requestOptions.uri}",
-              );
-              appLog("📦 Response Data: ${response.data}");
-              if (duration != null) {
-                appLog(
-                  "⏳ API Duration: ${duration.inMilliseconds} ms (${duration.inSeconds}s)",
-                );
-              }
-              return handler.next(response);
+              appLog("✅ ${response.statusCode} ${response.requestOptions.path}");
+              handler.next(response);
             },
-
-            onError: (DioException e, handler) async {
-              final startTime =
-                  e.requestOptions.extra['startTime'] as DateTime?;
-              final duration = startTime != null
-                  ? DateTime.now().difference(startTime)
-                  : null;
-
-              appLog(
-                "❌ ERROR ← ${e.response?.statusCode} ${e.requestOptions.uri}",
-              );
-              if (duration != null) {
-                appLog(
-                  "⏱️ API failed after: ${duration.inMilliseconds} ms (${duration.inSeconds}s)",
-                );
-              }
-              if (e.response?.statusCode == 401) {
-                appLog("🚨 401 Unauthorized - forcing logout");
-                await SessionManager.forceLogout();
-                return;
-              }
-
-              if (e.type == DioExceptionType.connectionTimeout ||
-                  e.type == DioExceptionType.receiveTimeout) {
-                appLog(
-                  "⚠️ Timeout: The API took too long to respond (>${e.requestOptions.receiveTimeout}).",
-                );
-
-                // 🟢 Retry logic starts here
-                try {
-                  appLog("🔁 Retrying request once due to timeout...");
-                  final retryOptions = e.requestOptions;
-                  // Optional: Increase timeout for retry
-                  retryOptions.connectTimeout = const Duration(seconds: 30);
-                  retryOptions.receiveTimeout = const Duration(seconds: 30);
-
-                  final response = await dio.fetch(retryOptions);
-                  appLog(
-                    "✅ Retry succeeded with status ${response.statusCode}",
-                  );
-                  return handler.resolve(response);
-                } catch (retryError) {
-                  appLog("❌ Retry failed too: $retryError");
-                  if (retryError is DioException) {
-                    appLog("🧯 Retry error message: ${retryError.message}");
+            onError: (e, handler) async {
+              final options = e.requestOptions;
+              appLog("❌ ${e.response?.statusCode} ${options.path}");
+              try {
+                if (_needsRefresh(e)) {
+                  if (await _refresh()) {
+                    // The rejected call was never processed, so it is safe
+                    // to send again, once.
+                    options.extra['retried'] = true;
+                    return handler.resolve(await dio.fetch(options));
                   }
+                } else if (_isSessionDead(e)) {
+                  await SessionManager.forceLogout();
+                } else if (_canRetry(e)) {
+                  options.extra['retried'] = true;
+                  return handler.resolve(await dio.fetch(options));
                 }
-                // 🟢 Retry logic ends here
-              } else if (e.type == DioExceptionType.cancel) {
-                appLog("🚫 Request was cancelled by user or Dio.");
+              } on DioException catch (retryError) {
+                return handler.next(retryError);
               }
-
-              appLog("🧯 Message: ${e.message}");
-              appLog("📦 Error Data: ${e.response?.data}");
-              return handler.next(e);
+              handler.next(e);
             },
           ),
         );
+
+  static String _errorCode(DioException e) {
+    final body = e.response?.data;
+    final error = body is Map ? body['error'] : null;
+    return error is Map ? '${error['code']}' : '';
+  }
+
+  static bool _needsRefresh(DioException e) =>
+      e.response?.statusCode == 401 &&
+      e.requestOptions.extra['retried'] != true &&
+      // A 401 from the sign-in endpoints themselves is a real answer.
+      (!e.requestOptions.path.startsWith('/b2c/auth/') ||
+          e.requestOptions.path == ApiConstants.me);
+
+  static bool _isSessionDead(DioException e) =>
+      _errorCode(e) == 'ACCOUNT_DISABLED' ||
+      _errorCode(e) == 'SESSION_REVOKED';
+
+  /// Only reads are repeated after a timeout. Repeating a booking or payment
+  /// request could create it twice.
+  static bool _canRetry(DioException e) =>
+      e.requestOptions.method == 'GET' &&
+      e.requestOptions.extra['retried'] != true &&
+      (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout);
+
+  static Future<bool>? _refreshing;
+
+  /// Each refresh token works once, so concurrent 401s share one refresh.
+  static Future<bool> _refresh() =>
+      _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+
+  static Future<bool> _doRefresh() async {
+    final prefs = await SharedPreferencesService.getInstance();
+    final token = prefs.getString(AppKeys.refreshToken);
+    if (token == null || token.isEmpty) {
+      await SessionManager.forceLogout();
+      return false;
+    }
+    try {
+      final response = await dio.post(
+        ApiConstants.refreshToken,
+        data: {'refreshToken': token},
+      );
+      await saveTokens(response.data['data']);
+      return true;
+    } on DioException catch (e) {
+      // Offline or a server fault keeps the session for a later attempt.
+      final status = e.response?.statusCode;
+      if (status == 400 || status == 401 || status == 403) {
+        await SessionManager.forceLogout();
+      }
+      return false;
+    }
+  }
+
+  static Future<void> saveTokens(dynamic data) async {
+    final prefs = await SharedPreferencesService.getInstance();
+    final access = data['accessToken'];
+    final refresh = data['refreshToken'];
+    if (access is String) await prefs.setString(AppKeys.token, access);
+    if (refresh is String) {
+      await prefs.setString(AppKeys.refreshToken, refresh);
+    }
+  }
 }

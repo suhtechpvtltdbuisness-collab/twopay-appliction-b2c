@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
+import '../../../services/network_exceptions.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/input_card.dart';
 import '../../../widgets/ui.dart';
 import '../providers/auth_provider.dart';
+import 'otp_screen.dart';
 
 /// Login (white header) and Sign up (navy header), as designed.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -17,8 +18,8 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   late bool _signUp = widget.signUp;
-  String _name = 'Aanya Rao';
-  String _mobile = demoMobile;
+  String _name = '';
+  String _mobile = '';
   bool _loading = false;
 
   Future<void> _send() async {
@@ -28,10 +29,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return showMessage(context, 'Enter a valid 10-digit mobile number');
     }
     setState(() => _loading = true);
-    await ref.read(authProvider.notifier).sendOtp(_mobile);
-    if (!mounted) return;
-    setState(() => _loading = false);
-    Navigator.pushNamed(context, AppRoutes.otp, arguments: _mobile);
+    final mobile = mobileDigits(_mobile);
+    try {
+      final request = await ref.read(authProvider.notifier).sendOtp(mobile);
+      if (!mounted) return;
+      Navigator.pushNamed(
+        context,
+        AppRoutes.otp,
+        arguments: OtpArgs(request: request, mobile: mobile, name: _signUp ? _name : ''),
+      );
+    } on ApiException catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Widget _field(String label, String value, ValueChanged<String> onChanged, {bool mobile = false}) => InputCard(
@@ -75,9 +86,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     const SizedBox(height: 19),
     if (_signUp) _field('FULL NAME', _name, (v) => _name = v),
     _field('MOBILE NUMBER', _mobile, (v) => _mobile = v, mobile: true),
-    Text('Demo number · No SMS will be sent.', style: ts(12, w6, context.c.muted)),
+    Text('By continuing you accept the Terms and Privacy Policy.', style: ts(12, w6, context.c.muted)),
     const SizedBox(height: 14),
-    TpButton('Send demo OTP', arrow: true, loading: _loading, onTap: _send),
+    TpButton('Send OTP', arrow: true, loading: _loading, onTap: _send),
   ];
 
   @override
@@ -87,7 +98,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return NavyPage(
         kicker: 'ACCOUNT',
         title: 'Create your account',
-        subtitle: 'Use the sample number to try signing up.',
+        subtitle: 'Sign up with your mobile number.',
         background: c.surface,
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
         children: _form(),

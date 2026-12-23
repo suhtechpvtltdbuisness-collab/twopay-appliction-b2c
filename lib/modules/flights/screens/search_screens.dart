@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
 import '../../../data/models.dart';
+import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
@@ -115,25 +115,22 @@ class FlightSearchScreen extends ConsumerWidget {
         const SizedBox(height: 14),
         Row(
           children: [
-            Expanded(child: field('Passengers', '${d.travellers.length} adults', onTap: () => open(AppRoutes.travellers))),
+            Expanded(child: field('Passengers', d.headLabel, onTap: () => open(AppRoutes.travellers))),
             const SizedBox(width: 12),
             Expanded(child: field('Travel class', 'Economy', onTap: () => open(AppRoutes.travellers))),
           ],
         ),
         const SizedBox(height: 19),
-        if (d.isDemoRoute) ...[
-          TpButton('Search flights', arrow: true, onTap: () => open(AppRoutes.results, 0)),
-          const SizedBox(height: 12),
-          Text('Demo fares · 2 adults · Economy cabin', style: ts(12, w6, c.muted)),
-          const Spacer(),
-          const SizedBox(height: 24),
-          TpButton('View bookings', kind: ButtonKind.mint, onTap: () => open(AppRoutes.bookings)),
-          const SizedBox(height: 4),
-        ] else ...[
-          TpButton('Restore demo route', onTap: flights.restoreRoute),
-          const SizedBox(height: 12),
-          Text('The wired demo starts in Hyderabad.', style: ts(12, w6, c.muted)),
-        ],
+        TpButton('Search flights', arrow: true, onTap: () {
+          if (d.departOn.isBefore(today())) return showMessage(context, 'Choose a travel date');
+          open(AppRoutes.results, 0);
+        }),
+        const SizedBox(height: 12),
+        Text('${d.headLabel} · Economy cabin', style: ts(12, w6, c.muted)),
+        const Spacer(),
+        const SizedBox(height: 24),
+        TpButton('View bookings', kind: ButtonKind.mint, onTap: () => open(AppRoutes.bookings)),
+        const SizedBox(height: 4),
       ],
     );
   }
@@ -161,9 +158,8 @@ class _PickerPage extends StatelessWidget {
 
 class _Choice extends StatelessWidget {
   final String label, value;
-  final double size;
   final VoidCallback? onTap;
-  const _Choice(this.label, this.value, {this.onTap, this.size = 15});
+  const _Choice(this.label, this.value, {this.onTap});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -178,7 +174,7 @@ class _Choice extends StatelessWidget {
         children: [
           Text(label, style: ts(11, w6, context.c.muted)),
           const SizedBox(height: 6),
-          Text(value, style: ts(size, w7, context.c.ink)),
+          Text(value, style: ts(15, w7, context.c.ink)),
         ],
       ),
     ),
@@ -196,9 +192,12 @@ class AirportsScreen extends ConsumerWidget {
       goBack(context);
     }
 
-    return _PickerPage('CITY PICKER', 'Airport suggestions', 'Example search: Hyderabad or New Delhi', [
-      for (final a in airports)
-        _Choice('${a.code} · ${a.city}', a.name, size: a == mumbai ? 12 : 15, onTap: () => choose(a)),
+    return _PickerPage('CITY PICKER', 'Airport suggestions', isFrom ? 'Flying from' : 'Flying to', [
+      ...asyncList(
+        ref.watch(airportsProvider),
+        onRetry: () => ref.invalidate(airportsProvider),
+        data: (airports) => [for (final a in airports) _Choice(a.code, a.city, onTap: () => choose(a))],
+      ),
     ]);
   }
 }
@@ -208,16 +207,16 @@ class DatesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final d = ref.watch(flightsProvider);
     final flights = ref.read(flightsProvider.notifier);
-    void done(void Function() change) {
-      change();
-      goBack(context);
+    Future<void> choose(DateTime initial, DateTime first, void Function(DateTime) set) async {
+      final v = await pickDate(context, initial: initial, first: first, last: today().add(const Duration(days: 365)));
+      if (v != null) set(v);
     }
 
-    return _PickerPage('DATE PICKER', 'Travel dates', 'December 2026 · Demo itinerary', [
-      _Choice(shortDate(departureDate), 'Departure · Hyderabad → New Delhi', onTap: () => done(() => flights.setDeparture(departureDate))),
-      _Choice(shortDate(DateTime(2026, 12, 21)), 'Earliest eligible return date', onTap: () => done(() => flights.setReturn(DateTime(2026, 12, 21)))),
-      _Choice(shortDate(returnDate), 'Return · New Delhi → Hyderabad', onTap: () => done(() => flights.setReturn(returnDate))),
+    return _PickerPage('DATE PICKER', 'Travel dates', '${d.from.city} → ${d.to.city}', [
+      _Choice('Departure', longDate(d.departOn), onTap: () => choose(d.departOn, today(), flights.setDeparture)),
+      _Choice('Return', d.roundTrip ? longDate(d.returnOn) : 'Add a return flight', onTap: () => choose(d.returnOn, d.departOn, flights.setReturn)),
     ]);
   }
 }
@@ -227,10 +226,18 @@ class TravellersScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final names = ref.watch(flightsProvider).travellers.map((p) => p.name).join(' and ');
-    return _PickerPage('TRAVELLERS', 'Travellers and class', 'This demo itinerary uses two adult passengers.', [
-      _Choice('2 adults', names),
-      const _Choice('Economy', 'Standard cabin · 3–3 Airbus A320 layout'),
+    final d = ref.watch(flightsProvider);
+    final flights = ref.read(flightsProvider.notifier);
+    Future<void> choose(String title, int min, int max, void Function(int) set) async {
+      final v = await pickOption(context, title, [for (var i = min; i <= max; i++) '$i']);
+      if (v != null) set(int.parse(v));
+    }
+
+    return _PickerPage('TRAVELLERS', 'Travellers and class', d.headLabel, [
+      _Choice('Adults (12+ years)', '${d.adults}', onTap: () => choose('Adults', 1, 9, (v) => flights.setPassengers(adults: v))),
+      _Choice('Children (2–11 years)', '${d.children}', onTap: () => choose('Children', 0, 8, (v) => flights.setPassengers(children: v))),
+      _Choice('Infants (under 2)', '${d.infants}', onTap: () => choose('Infants', 0, d.adults, (v) => flights.setPassengers(infants: v))),
+      const _Choice('Economy', 'Standard cabin'),
     ]);
   }
 }

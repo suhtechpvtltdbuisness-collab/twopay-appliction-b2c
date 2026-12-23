@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constants/app_images.dart';
-import '../../../data/demo_data.dart';
-import '../../../data/models.dart';
 import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
-import '../../../utils/format.dart';
 import '../../../widgets/brand.dart';
 import '../../../widgets/ui.dart';
 import '../../bottomnav/providers/bottom_nav_provider.dart';
@@ -17,8 +14,9 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.c;
-    final history = ref.watch(historyProvider);
-    final recharge = history.firstWhere((a) => a.type == ActivityType.recharge);
+    final orders = ref.watch(ordersProvider(allOrders));
+    final offers = ref.watch(offersProvider).value ?? const [];
+    final destinations = ref.watch(destinationsProvider).value ?? const [];
     void tab(HomeTab t) => ref.read(bottomNavProvider.notifier).select(t);
     void open(String route) => Navigator.pushNamed(context, route);
 
@@ -55,7 +53,13 @@ class HomeScreen extends ConsumerWidget {
     );
 
     return SafeArea(
-      child: ListView(
+      child: RefreshIndicator(
+        onRefresh: () => Future.wait([
+          ref.refresh(ordersProvider(allOrders).future),
+          ref.refresh(offersProvider.future),
+        ]),
+        child: ListView(
+
         padding: EdgeInsets.zero,
         children: [
           Padding(
@@ -95,7 +99,7 @@ class HomeScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 BalanceCard(
-                  label: 'Wallet balance',
+                  label: 'TwoPay wallet',
                   child: Padding(
                     padding: const EdgeInsets.only(top: 13),
                     child: Tap(
@@ -182,18 +186,43 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                RowCard(
-                  icon: TpIcons.phone,
-                  title: 'Mobile recharge',
-                  subtitle: recharge.status,
-                  subtitleColor: c.green,
-                  trailing: Text(rupees(recharge.order?.amount ?? rechargePlans.first.price), style: ts(15, w7, c.inkGreen)),
-                  onTap: () => openActivity(context, ref, recharge),
+                ...asyncList(
+                  orders,
+                  onRetry: () => ref.invalidate(ordersProvider(allOrders)),
+                  data: (list) => [
+                    if (list.isEmpty) Text('No transactions yet.', style: ts(13, w4, c.mutedGreen)),
+                    for (final o in list.take(3)) OrderRow(o),
+                  ],
                 ),
+                if (offers.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const SectionTitle('Offers', size: 19),
+                  for (final o in offers)
+                    RowCard(icon: TpIcons.ticket, title: o.code, subtitle: o.title, trailing: const SizedBox.shrink()),
+                ],
+                if (destinations.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const SectionTitle('Popular destinations', size: 19),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final d in destinations)
+                        Tap(
+                          onTap: () => open(AppRoutes.flights),
+                          color: c.greenSoft,
+                          radius: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          child: Text(d, style: ts(12, w6, c.inkGreen)),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -223,7 +252,7 @@ class BalanceCard extends StatelessWidget {
                   children: [
                     Text(label, style: ts(13, child == null ? w6 : w4, Colors.white)),
                     const SizedBox(height: 5),
-                    Text('₹$walletBalance', style: ts(34, w7, Colors.white, height: 1.2)),
+                    Text('Coming soon', style: ts(28, w7, Colors.white, height: 1.2)),
                     ?child,
                   ],
                 ),

@@ -1,245 +1,433 @@
+import 'package:applications/data/models.dart';
+import 'package:applications/data/repository.dart';
+import 'package:applications/modules/payments/screens/payment_screens.dart';
+import 'package:applications/services/api_service.dart';
+import 'package:applications/services/network_exceptions.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
 
-const _loggedIn = <String, Object>{'is_login': true, 'user': '+91 98765 43210'};
-
-Future<void> _home(WidgetTester t, {Size size = const Size(390, 844)}) async {
-  await startApp(t, prefs: _loggedIn, size: size);
+Future<FakeServer> _home(WidgetTester t, {Size size = const Size(390, 844), FakeServer? server}) async {
+  final fake = await startApp(t, prefs: signedIn, size: size, server: server);
   await t.pump(const Duration(seconds: 2));
-  await t.pumpAndSettle();
+  await settle(t);
   expect(find.text('Quick actions'), findsOneWidget);
+  return fake;
+}
+
+/// Pays the order on screen through the test gateway.
+Future<void> _payTest(WidgetTester t, String amount) async {
+  await tap(t, 'Pay $amount');
+  await tap(t, 'Complete as test payment');
+}
+
+/// Fills one passenger and picks today's month for the date of birth.
+Future<void> _passenger(WidgetTester t, String name) async {
+  await type(t, 'FULL NAME', name);
+  await tap(t, 'Select date of birth');
+  await tap(t, 'OK');
+  await tap(t, 'Select gender');
+  await tap(t, 'Female');
 }
 
 void main() {
   setUpAll(loadFonts);
 
-  testWidgets('splash, onboarding, welcome, sign up, OTP, home, logout', (t) async {
-    await startApp(t);
+  testWidgets('onboarding, sign up, OTP, home, logout', (t) async {
+    final server = await startApp(t);
     await t.pump(const Duration(milliseconds: 100));
     await t.runAsync(() async {});
     await t.pump();
     await t.pump(const Duration(seconds: 2));
-    await shot(t, '02_onboarding1');
     await tap(t, 'Book Flights &\nBuses');
-    await shot(t, '03_onboarding2');
     await tap(t, 'Recharge & Pay\nBills');
-    await shot(t, '04_onboarding3');
     await tap(t, 'Secure & Easy\nPayments');
-    await shot(t, '05_welcome');
+    await tap(t, 'Get Started');
+    await type(t, 'FULL NAME', 'Asha Rao');
+    await type(t, 'MOBILE NUMBER', '9812345678');
+    await tap(t, 'Send OTP');
+    expect(server.last('POST', '/b2c/auth/send-otp').body, {'countryCode': '+91', 'mobile': '9812345678', 'acceptedTerms': true});
 
-    await tap(t, 'Already have an account? Log in');
-    await shot(t, '06_login');
-    await tap(t, 'Sign up');
-    await shot(t, '06_signup');
-    await tap(t, 'Send demo OTP');
-    await shot(t, '07_otp');
-    await tap(t, 'Use demo code 482619');
-    await shot(t, '07_otp_entered');
+    // A wrong code shows the server's message and stays.
+    await t.enterText(find.byType(TextField), '000000');
     await tap(t, 'Verify and continue');
-    await shot(t, '08_home');
+    expect(find.text('INVALID_OTP'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await t.enterText(find.byType(TextField), '123456');
+    await tap(t, 'Verify and continue');
+    expect(find.text('Quick actions'), findsOneWidget);
+    expect(server.last('PATCH', '/b2c/profile').body, {'firstName': 'Asha', 'lastName': 'Rao'});
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('refresh_token'), 'refresh-1');
 
     await tap(t, 'Profile');
-    await shot(t, '18_profile');
     await tap(t, 'Log out');
     expect(find.text('Get Started'), findsOneWidget);
+    expect(server.last('POST', '/b2c/auth/logout').body, {'refreshToken': 'refresh-1'});
+    expect(prefs.getString('refresh_token'), isNull);
   });
 
-  testWidgets('round trip: search to e-ticket', (t) async {
-    await _home(t);
+  testWidgets('a test OTP in the response is filled in, also after resend', (t) async {
+    final server = FakeServer();
+    server.overrides['POST /b2c/auth/send-otp'] =
+        (_) => (200, {'requestId': 'req1', 'resendAfterSeconds': 1, 'devOtp': '111111'});
+    server.overrides['POST /b2c/auth/resend-otp'] = (_) => (200, {'resendAfterSeconds': 30, 'devOtp': '123456'});
+    await startApp(t, prefs: {'onboarding_seen': true}, server: server);
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    if (find.text('Get Started').evaluate().isNotEmpty) {
+      await tap(t, 'Get Started');
+    }
+    await type(t, 'FULL NAME', 'Asha Rao');
+    await type(t, 'MOBILE NUMBER', '9812345678');
+    await tap(t, 'Send OTP');
+    String code() => t.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(code(), '111111');
+    await t.pump(const Duration(seconds: 2));
+    await tap(t, find.textContaining('Resend'));
+    expect(server.last('POST', '/b2c/auth/resend-otp').body, {'requestId': 'req1'});
+    expect(code(), '123456');
+    await tap(t, 'Verify and continue');
+    expect(find.text('Quick actions'), findsOneWidget);
+  });
+
+  testWidgets('flight: search, seat, book, pay, cancel', (t) async {
+    final server = await _home(t);
     await tap(t, 'Flights');
-    await shot(t, 'f01_search');
     await tap(t, 'Search flights');
+    final q = server.last('GET', '/b2c/flights/search').query;
+    expect([q['from'], q['to'], q['adults']], ['HYD', 'DEL', 1]);
     await shot(t, 'f02_results');
-    await tap(t, 'Select flight');
-    await shot(t, 'f03_seats_empty');
-    expect(find.text('Select a seat for each traveller'), findsOneWidget);
-    await tap(t, seat('12A'));
-    await shot(t, 'f04_seats_one');
-    await tap(t, seat('12B'));
-    await shot(t, 'f05_seats_two');
-    await tap(t, 'Confirm outbound seats');
-    await tap(t, 'View saved outbound seats');
-    await shot(t, 'f06_saved');
-    await tap(t, 'Resume return step');
-    await shot(t, 'f07_return_results');
-    await tap(t, 'Select flight');
-    await tap(t, seat('8D'));
-    await tap(t, seat('8E'));
-    await shot(t, 'f08_return_seats');
+    await tap(t, find.text('Select flight').first);
+    await tap(t, seat('2F')); // occupied
+    expect(find.text('Not selected'), findsOneWidget);
+    await tap(t, seat('1A'));
+    await shot(t, 'f03_seats');
     await tap(t, 'Continue to passenger details');
-    await shot(t, 'f09_passengers');
     await tap(t, 'Review fare summary');
+    expect(find.text('Enter the name of passenger 1'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await type(t, 'FULL NAME', 'Asha Rao');
+    // Adult date of birth: the picker opens on 1995.
+    await tap(t, 'Select date of birth');
+    await tap(t, 'OK');
+    await tap(t, 'Select gender');
+    await tap(t, 'Female');
+    await type(t, 'CONTACT EMAIL', 'asha@example.com');
+    await tap(t, 'Review fare summary');
+    expect(find.text('₹5,399'), findsNWidgets(2));
+    await type(t, 'COUPON CODE (OPTIONAL)', 'fly500');
+    await tap(t, 'Apply coupon');
+    expect(find.text('₹4,899'), findsOneWidget);
     await shot(t, 'f10_fare');
-    expect(find.text('₹22,256'), findsOneWidget);
     await tap(t, 'Continue to payment');
-    await shot(t, 'f11_payment');
-    await tap(t, 'Simulate payment  ·  ₹22,256');
+    await tap(t, 'Create booking');
+
+    final body = server.last('POST', '/b2c/flights/bookings').body;
+    expect(body['quoteId'], 'HYD-q1');
+    expect(body['offerCode'], 'FLY500');
+    expect(body['contact'], {'mobile': '9812345678', 'email': 'asha@example.com'});
+    expect((body['travellers'] as List).single, {'name': 'Asha Rao', 'age': isA<int>(), 'gender': 'FEMALE', 'dob': '1995-01-01', 'seat': '1A'});
+
+    await shot(t, 'f11_review');
+    await _payTest(t, '₹10,000');
+    expect(find.text('You’re ready to fly'), findsOneWidget);
+    expect(find.text('PNRorder1'), findsOneWidget);
     await shot(t, 'f12_confirmed');
-    expect(find.text('TP7K2Q'), findsOneWidget);
     await tap(t, 'View e-ticket');
     await shot(t, 'f13_ticket');
-    await tap(t, 'Back to bookings');
-    await shot(t, 'f14_bookings');
+    await tap(t, 'Cancel booking');
+    expect(find.text('Refund ₹9,000'), findsOneWidget);
+    await tap(t, 'Confirm cancellation');
+    expect(server.count('POST', '/b2c/orders/order1/cancel'), 1);
+    expect(find.text('Refund: Pending'), findsOneWidget);
   });
 
-  testWidgets('one way, pickers, swap and seat rules', (t) async {
-    await _home(t);
+  testWidgets('round trip books each direction once, even after a failure', (t) async {
+    final server = FakeServer();
+    var fail = true;
+    server.overrides['POST /b2c/flights/bookings'] = (c) {
+      if (c.body['quoteId'] == 'DEL-q1' && fail) {
+        fail = false;
+        return (500, 'INTERNAL_ERROR');
+      }
+      final id = 'o-${c.body['quoteId']}';
+      server.orders[id] = {'id': id, 'type': 'FLIGHT', 'status': 'PENDING_PAYMENT', 'totalPaise': 489900};
+      return (201, {'id': id});
+    };
+    await _home(t, server: server);
     await tap(t, 'Flights');
-    await tap(t, 'One way');
-    await tap(t, 'From city');
-    await shot(t, 'f15_airports');
-    await tap(t, 'Back to search');
-    await tap(t, 'Departure');
-    await shot(t, 'f16_dates');
-    await tap(t, 'Back to search');
-    await tap(t, 'Passengers');
-    await shot(t, 'f17_travellers');
-    await tap(t, 'Back to search');
-    await tap(t, find.text('↑↓'));
-    await shot(t, 'f18_swapped');
-    await tap(t, 'Restore demo route');
+    await tap(t, 'Round trip');
     await tap(t, 'Search flights');
-    await tap(t, 'Select flight');
-    // Occupied seats and a third seat are ignored; tapping again frees a seat.
-    await tap(t, seat('8A'));
-    expect(find.text('Not selected'), findsNWidgets(2));
-    await tap(t, seat('12A'));
-    await tap(t, seat('12B'));
-    await tap(t, seat('13A'));
-    expect(find.text('Not selected'), findsNothing);
-    await tap(t, seat('12B'));
-    expect(find.text('Not selected'), findsOneWidget);
-    await tap(t, 'Clear');
-    expect(find.text('Not selected'), findsNWidgets(2));
-    await tap(t, seat('12A'));
-    await tap(t, seat('12B'));
-    await tap(t, 'Continue to passenger details');
+    await tap(t, find.text('Select flight').first);
+    await tap(t, 'Continue without seats');
+    await tap(t, find.text('Select flight').first);
+    await tap(t, 'Continue without seats');
+    await _passenger(t, 'Asha Rao');
+    await type(t, 'CONTACT EMAIL', 'asha@example.com');
     await tap(t, 'Review fare summary');
-    await shot(t, 'f19_fare_oneway');
     await tap(t, 'Continue to payment');
-    await tap(t, 'Simulate payment  ·  ₹10,898');
-    expect(find.text('TP4M8R'), findsOneWidget);
-    await tap(t, 'View bookings');
-    await tap(t, back);
-    expect(find.text('You’re ready to fly'), findsOneWidget);
+    await tap(t, 'Create booking');
+    expect(find.text('INTERNAL_ERROR'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await tap(t, 'Create booking');
+    final booked = [
+      for (final c in server.calls.where((c) => c.path == '/b2c/flights/bookings')) c.body['quoteId'],
+    ];
+    expect(booked, ['HYD-q1', 'DEL-q1', 'DEL-q1']);
+    expect(find.textContaining('PENDING PAYMENT'), findsNWidgets(2));
   });
 
   testWidgets('bus booking', (t) async {
-    await _home(t);
+    final server = await _home(t);
     await tap(t, 'Buses');
-    await shot(t, '11_bus_seats');
+    await tap(t, 'Search buses');
+    expect(find.text('Choose both cities'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await tap(t, 'From');
+    await tap(t, 'Delhi');
+    await tap(t, 'To');
+    await tap(t, 'Jaipur');
+    await tap(t, 'Search buses');
+    await shot(t, 'b00_results');
+    await tap(t, 'Zingbus · ₹899');
+    await tap(t, 'L2'); // booked
     await tap(t, 'Continue');
     expect(find.text('Select a seat'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
     await tap(t, 'L1');
     await tap(t, 'Boarding point');
-    await shot(t, '11_boarding_sheet');
-    await tap(t, 'City centre');
-    await t.pump(const Duration(seconds: 5));
+    await tap(t, 'Delhi Central ISBT');
+    await tap(t, 'Dropping point');
+    await tap(t, 'Jaipur Circle');
+    await type(t, 'FULL NAME', 'Asha Rao');
+    await type(t, 'AGE', '30');
+    await tap(t, 'Gender');
+    await tap(t, 'Female');
+    await type(t, 'CONTACT EMAIL', 'asha@example.com');
+    await shot(t, 'b01_seats');
     await tap(t, 'Continue');
-    await shot(t, 'b01_review');
-    await tap(t, 'Simulate payment  ·  ₹650');
-    await shot(t, 'b02_done');
+    expect(server.last('POST', '/b2c/buses/bookings').body, {
+      'quoteId': 'bus1',
+      'boardingPoint': 'Delhi Central ISBT',
+      'droppingPoint': 'Jaipur Circle',
+      'passengers': [{'name': 'Asha Rao', 'age': 30, 'gender': 'FEMALE', 'seat': 'L1'}],
+      'contact': {'mobile': '9812345678', 'email': 'asha@example.com'},
+    });
+    await _payTest(t, '₹899');
+    expect(find.text('Bus booking confirmed'), findsOneWidget);
     await tap(t, 'View history');
-    expect(find.text('Bus booking • ₹650'), findsNWidgets(2));
+    expect(find.text('Bus booking • ₹899'), findsWidgets);
   });
 
-  testWidgets('recharge: both plans', (t) async {
-    await _home(t);
+  testWidgets('recharge with coupon', (t) async {
+    final server = await _home(t);
     await tap(t, 'Recharge');
-    await shot(t, '12_recharge');
+    await tap(t, 'Continue to pay');
+    expect(find.text('Select an operator'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
     await tap(t, 'Operator');
-    await shot(t, '12_operator_sheet');
     await tap(t, 'Airtel');
-    await tap(t, '₹599');
-    await tap(t, 'Continue to pay');
-    await shot(t, 'r01_review');
-    await tap(t, 'Simulate payment  ·  ₹599');
-    await shot(t, 'r02_done');
-    await tap(t, 'Back to home');
-
-    await tap(t, 'Recharge');
     await tap(t, '₹299');
+    await shot(t, 'r00_plans');
     await tap(t, 'Continue to pay');
-    await shot(t, '14_payment');
-    await tap(t, 'Net banking');
-    await tap(t, 'Pay ₹299');
-    await shot(t, '15_success');
-    await tap(t, 'Download receipt');
+    expect(server.last('POST', '/b2c/recharge/orders').body, {'mobile': '9812345678', 'operatorId': 'airtel', 'planId': 'p299'});
+    await tap(t, 'TAP TO APPLY BILL5');
+    expect(find.text('₹298'), findsOneWidget);
+    await tap(t, 'Remove coupon BILL5');
+    await _payTest(t, '₹299');
+    expect(find.text('Payment successful'), findsOneWidget);
+    await shot(t, 'r02_success');
+    await tap(t, 'View receipt');
     await shot(t, 'r03_receipt');
-    await tap(t, 'View history');
-    await shot(t, '17_history_after');
   });
 
-  testWidgets('all five bills', (t) async {
-    await _home(t);
+  testWidgets('bill: fetch, pay and complain', (t) async {
+    final server = await _home(t);
     await tap(t, 'Bills');
-    await shot(t, '13_bills');
-    await tap(t, back);
-    await tap(t, 'Wallet');
-    await shot(t, '16_wallet');
-    for (final (name, amount) in [('Electricity', '₹1,240'), ('Water', '₹480'), ('Gas', '₹896'), ('Broadband', '₹799'), ('FASTag', '₹500')]) {
-      await tap(t, 'Wallet');
-      await tap(t, name);
-      await shot(t, 'bill_${name}_review');
-      await tap(t, 'Simulate payment  ·  $amount');
-      await shot(t, 'bill_${name}_done');
-      await tap(t, 'Back to home');
-    }
+    expect(find.text('Water'), findsNothing); // no billers yet
+    await tap(t, 'Electricity');
+    await tap(t, 'BSES Rajdhani');
+    await tap(t, 'Fetch bill');
+    expect(find.text('Enter CA number'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await type(t, 'CA number', '102345678');
+    await tap(t, 'Fetch bill');
+    expect(server.last('POST', '/b2c/bills/fetch').body, {
+      'billerId': 'FETCH1',
+      'params': [{'name': 'CA number', 'value': '102345678'}],
+    });
+    await shot(t, 'bill_fetched');
+    await tap(t, 'Continue to pay');
+    expect(find.text('Wallet'), findsNothing); // above that mode's limit
+    await shot(t, 'bill_modes');
+    await tap(t, 'Continue · ₹1,245.50');
+    expect(server.last('POST', '/b2c/bills/orders').body, {'quoteId': 'bill1', 'paymentMode': 'UPI'});
+    await _payTest(t, '₹1,245.50');
+    await tap(t, 'View receipt');
+    await tap(t, 'Raise a complaint');
+    await tap(t, 'Select a reason');
+    await tap(t, 'Duplicate Payment');
+    await type(t, 'DESCRIPTION', 'Paid twice');
+    await tap(t, 'Register complaint');
+    expect(server.last('POST', '/b2c/bills/complaints').body, {
+      'txnRefId': 'PNRorder1',
+      'disposition': 'Duplicate Payment',
+      'description': 'Paid twice',
+    });
+    await t.pump(const Duration(seconds: 5));
+    await type(t, 'FIND TRANSACTION BY MOBILE', '9812345678');
+    await tap(t, 'Send OTP');
+    await tap(t, 'Verify and search');
+    expect(server.last('GET', '/b2c/bills/transactions').query['lookupToken'], 'lt1');
+    await tap(t, 'TXN123');
+    await type(t, 'TRACK BY COMPLAINT ID', 'CMP0');
+    await tap(t, 'Track');
+    expect(find.text('RESOLVED'), findsOneWidget);
   });
 
-  testWidgets('history entries, profile pages and support', (t) async {
-    await _home(t);
-    await tap(t, 'History');
-    await shot(t, '17_history');
-    for (final entry in ['Flight HYD → DEL', 'Electricity bill • ₹1,240', 'Bus booking • ₹650', 'Mobile recharge • ₹299']) {
-      await tap(t, entry);
-      await tap(t, back);
-    }
+  testWidgets('bill: quick pay validates first', (t) async {
+    final server = await _home(t);
+    await tap(t, 'Bills');
+    await tap(t, 'Electricity');
+    await tap(t, 'Quick Power');
+    await type(t, 'CA number', '555');
+    await type(t, 'Amount in ₹', '250.50');
+    await tap(t, 'Continue to pay');
+    await tap(t, 'Continue · ₹250.50');
+    expect(server.count('POST', '/b2c/bills/validate'), 1);
+    expect(server.last('POST', '/b2c/bills/orders').body, {'validationId': 'val1', 'paymentMode': 'UPI', 'amountPaise': 25050});
+  });
+
+  testWidgets('profile, saved passengers and support', (t) async {
+    final server = await _home(t);
     await tap(t, 'Profile');
     await tap(t, 'Personal details');
-    await shot(t, 'p01_details');
+    await type(t, 'LAST NAME', 'Iyer');
+    await tap(t, 'Save');
+    expect(server.last('PATCH', '/b2c/profile').body, {'firstName': 'Asha', 'lastName': 'Iyer', 'email': 'asha@example.com'});
     await tap(t, 'Back to profile');
-    await tap(t, 'KYC (retailers)');
-    await tap(t, 'Back to profile');
-    await tap(t, 'Saved billers');
-    await shot(t, 'p02_billers');
+
+    await tap(t, 'Saved passengers');
+    await type(t, 'FULL NAME', 'Ravi Kumar');
+    await type(t, 'AGE', '30');
+    await tap(t, 'Select gender');
+    await tap(t, 'Male');
+    await tap(t, 'Save passenger');
+    expect(find.text('Ravi Kumar'), findsOneWidget);
+    await tap(t, 'Ravi Kumar');
+    await tap(t, 'Delete');
+    expect(server.passengers, isEmpty);
     await tap(t, back);
-    await tap(t, 'Purple');
-    await shot(t, 'p03_purple');
-    await tap(t, 'Dark');
-    await shot(t, 'p04_dark');
-    await tap(t, 'Home');
-    await shot(t, 'p05_dark_home');
-    await tap(t, 'Profile');
-    await tap(t, 'Green');
+
+    await tap(t, 'My bill payments');
+    await tap(t, back);
     await tap(t, 'Help & support');
-    await shot(t, '19_support');
     await tap(t, 'FAQs');
-    await shot(t, 'p06_faqs');
+    expect(find.text('How do I book a flight?'), findsOneWidget);
     await tap(t, 'Back to support');
     await tap(t, 'Raise a ticket');
-    await shot(t, 'p07_ticket');
-    await tap(t, 'Submit demo request');
-    await shot(t, 'p08_recorded');
+    await type(t, 'MESSAGE', 'Refund please');
+    await tap(t, 'Submit request');
+    await tap(t, 'View ticket');
+    expect(find.text('Refund please'), findsOneWidget);
+    await tap(t, back);
     await tap(t, 'Back to support');
-    expect(find.text('Get in touch'), findsOneWidget);
+    await tap(t, 'My tickets');
+    await tap(t, back);
+    await tap(t, 'Send us a message');
+    await type(t, 'NAME', 'Asha');
+    await type(t, 'EMAIL', 'asha@example.com');
+    await type(t, 'SUBJECT', 'Hello');
+    await type(t, 'MESSAGE', 'A question');
+    await tap(t, 'Send message');
+    expect(server.count('POST', '/b2c/contact'), 1);
   });
 
-  testWidgets('mobile number is typed in place', (t) async {
-    await startApp(t, prefs: {'onboarding_seen': true});
+  testWidgets('an expired token refreshes once and the screen loads', (t) async {
+    final server = FakeServer()..accessToken = 'expired-on-server';
+    await _home(t, server: server);
+    expect(server.count('POST', '/b2c/auth/refresh-token'), 1);
+    expect(find.text('No transactions yet.'), findsOneWidget);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('refresh_token'), 'refresh-2');
+  });
+
+  testWidgets('a revoked session returns to the welcome screen', (t) async {
+    final server = FakeServer()
+      ..accessToken = 'x'
+      ..refreshToken = 'y';
+    await startApp(t, prefs: signedIn, server: server);
     await t.pump(const Duration(seconds: 2));
-    await tap(t, 'Already have an account? Log in');
-    await t.enterText(find.byType(TextField), '98111');
-    await tap(t, 'Send demo OTP');
-    expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
-    await t.pump(const Duration(seconds: 5));
-    await t.enterText(find.byType(TextField), '+91 9812345678');
-    expect(find.text('98123 45678'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
-    await tap(t, 'Send demo OTP');
-    expect(find.text('Use demo code 482619'), findsOneWidget);
+    await settle(t);
+    expect(find.text('Get Started'), findsOneWidget);
+  });
+
+  testWidgets('a failed load shows the error and can be retried', (t) async {
+    final server = FakeServer();
+    var down = true;
+    server.overrides['GET /b2c/bills/categories'] = (_) => down ? (503, 'SERVICE_UNAVAILABLE') : (200, []);
+    await _home(t, server: server);
+    await tap(t, 'Bills');
+    expect(find.text('SERVICE_UNAVAILABLE'), findsOneWidget);
+    down = false;
+    await tap(t, 'Retry');
+    expect(find.text('SERVICE_UNAVAILABLE'), findsNothing);
+  });
+
+  group('API layer', () {
+    late FakeServer server;
+    late TwoPayRepository api;
+
+    setUp(() {
+      SharedPreferences.setMockInitialValues(Map.of(signedIn));
+      server = FakeServer();
+      ApiService.dio.httpClientAdapter = server;
+      api = TwoPayRepository(ApiService.dio);
+    });
+
+    test('calls that expire together share one refresh', () async {
+      server.accessToken = 'expired';
+      await Future.wait([api.me(), api.orders(), api.tickets()]);
+      expect(server.count('POST', '/b2c/auth/refresh-token'), 1);
+    });
+
+    test('a booking is never repeated after a timeout', () async {
+      server.overrides['POST /b2c/recharge/orders'] = (c) => throw DioException(
+        requestOptions: RequestOptions(path: c.path, method: c.method),
+        type: DioExceptionType.receiveTimeout,
+      );
+      await expectLater(
+        api.createRecharge(mobile: '9812345678', operatorId: 'airtel', planId: 'p299'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(server.count('POST', '/b2c/recharge/orders'), 1);
+    });
+
+    test('server errors carry their code', () async {
+      await expectLater(
+        api.previewOffer(code: 'NO', quoteId: 'q', travellers: 1),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'OFFER_NOT_APPLICABLE')),
+      );
+    });
+
+    test('health', () async => expect(await api.isReady(), isTrue));
+
+    test('gateway form escapes its values', () {
+      final html = gatewayFormHtml('https://pay.example/x?a=1&b=2', {'enc': '"><script>'});
+      expect(html, contains('value="&quot;&gt;&lt;script&gt;"'));
+      expect(html, contains('action="https://pay.example/x?a=1&amp;b=2"'));
+    });
+
+    test('order amounts and expiry', () {
+      final order = Order.fromJson({'id': 'o', 'type': 'BUS', 'status': 'PENDING_PAYMENT', 'totalPaise': 100, 'expiresAt': '2020-01-01T00:00:00Z'});
+      expect(order.payablePaise, 100);
+      expect(order.canPay, isFalse);
+      expect(order.statusLabel, 'Expired');
+    });
   });
 
   for (final size in const [Size(320, 568), Size(360, 640), Size(430, 932)]) {
@@ -247,23 +435,16 @@ void main() {
       await _home(t, size: size);
       await tap(t, 'Flights');
       await tap(t, 'Search flights');
-      await tap(t, 'Select flight');
-      await tap(t, seat('12A'));
-      await tap(t, seat('12B'));
-      await tap(t, 'Confirm outbound seats');
-      await tap(t, 'Select flight');
-      await tap(t, seat('8D'));
-      await tap(t, seat('8E'));
+      await tap(t, find.text('Select flight').first);
+      await tap(t, seat('1A'));
       await tap(t, 'Continue to passenger details');
+      await _passenger(t, 'Asha Rao');
+      await type(t, 'CONTACT EMAIL', 'asha@example.com');
       await tap(t, 'Review fare summary');
       await tap(t, 'Continue to payment');
-      await tap(t, 'Simulate payment  ·  ₹22,256');
+      await tap(t, 'Create booking');
+      await _payTest(t, '₹10,000');
       await tap(t, 'View e-ticket');
-      await tap(t, back);
-      await tap(t, 'View bookings');
-      await tap(t, 'Bus demo');
-      await tap(t, back);
-      await tap(t, back);
       await t.pumpWidget(const SizedBox());
     });
 

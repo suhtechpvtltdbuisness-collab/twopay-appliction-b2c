@@ -1,27 +1,55 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
+import '../../../data/models.dart';
+import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
 import '../providers/auth_provider.dart';
 
+class OtpArgs {
+  final OtpRequest request;
+  final String mobile, name;
+  const OtpArgs({required this.request, required this.mobile, this.name = ''});
+}
+
 /// Two designed states: empty (white header) and code entered (navy header).
 class OtpScreen extends ConsumerStatefulWidget {
-  final String mobile;
-  const OtpScreen({super.key, required this.mobile});
+  final OtpArgs args;
+  const OtpScreen({super.key, required this.args});
 
   @override
   ConsumerState<OtpScreen> createState() => _OtpScreenState();
 }
 
 class _OtpScreenState extends ConsumerState<OtpScreen> {
-  final _otp = TextEditingController();
+  late final _otp = TextEditingController(text: widget.args.request.devOtp);
+  late OtpRequest _request = widget.args.request;
   final _focus = FocusNode();
   bool _loading = false;
+  Timer? _timer;
+  int _wait = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _countDown();
+  }
+
+  /// The server refuses a resend until this has passed.
+  void _countDown() {
+    _wait = _request.resendAfter;
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted || _wait <= 1) t.cancel();
+      if (mounted) setState(() => _wait--);
+    });
+  }
 
   @override
   void dispose() {
+    _timer?.cancel();
     _otp.dispose();
     _focus.dispose();
     super.dispose();
@@ -29,15 +57,37 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
 
   Future<void> _verify() async {
     setState(() => _loading = true);
-    final ok = await ref.read(authProvider.notifier).verify(widget.mobile, _otp.text);
+    final ok = await attempt(context, () => ref.read(authProvider.notifier).verify(
+      _request,
+      widget.args.mobile,
+      _otp.text,
+      name: widget.args.name,
+    ));
     if (!mounted) return;
     setState(() => _loading = false);
-    if (ok) {
-      Navigator.pushNamedAndRemoveUntil(context, AppRoutes.home, (_) => false);
-    } else {
-      showMessage(context, 'Incorrect code. The demo code is $demoOtp.');
-    }
+    if (ok) Navigator.pushNamedAndRemoveUntil(context, AppRoutes.home, (_) => false);
   }
+
+  Future<void> _resend() async {
+    await attempt(context, () async {
+      final next = await ref.read(repositoryProvider).resendOtp(_request);
+      if (!mounted) return;
+      setState(() {
+        _request = next;
+        _otp.text = next.devOtp;
+        _countDown();
+      });
+      showMessage(context, 'A new OTP has been sent');
+    });
+  }
+
+  Widget _resendButton() => TextButton(
+    onPressed: _wait > 0 ? null : _resend,
+    child: Text(
+      _wait > 0 ? 'Resend OTP in ${_wait}s' : 'Resend OTP',
+      style: ts(13, w6, _wait > 0 ? context.c.muted : context.c.green),
+    ),
+  );
 
   Widget _boxes() {
     final c = context.c;
@@ -104,13 +154,14 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       return NavyPage(
         kicker: 'ACCOUNT',
         title: 'Verify your number',
-        subtitle: 'Demo code entered · ready to verify.',
+        subtitle: 'Code entered · ready to verify.',
         background: c.surface,
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
         children: [
           _boxes(),
           const SizedBox(height: 22),
           TpButton('Verify and continue', arrow: true, loading: _loading, onTap: _verify),
+          _resendButton(),
         ],
       );
     }
@@ -149,7 +200,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: Text('Use the demo code to continue.', style: ts(14, w4, c.mutedGreen)),
+              child: Text('Enter the code sent to +91 ${widget.args.mobile}.', style: ts(14, w4, c.mutedGreen)),
             ),
             Container(height: 1, color: c.greenLine),
             Padding(
@@ -159,9 +210,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                 children: [
                   _boxes(),
                   const SizedBox(height: 22),
-                  TpButton('Use demo code $demoOtp', onTap: () => setState(() => _otp.text = demoOtp)),
-                  const SizedBox(height: 22),
-                  Text('This is a prototype. No OTP is sent to a real number.', style: ts(12, w6, c.muted)),
+                  _resendButton(),
                 ],
               ),
             ),
