@@ -14,9 +14,10 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  Widget _field(String label, String value, ValueChanged<String> onChanged, {bool mobile = false}) => InputCard(
+  Widget _field(String label, String value, ValueChanged<String> onChanged, {String hint = '', bool mobile = false}) => InputCard(
     key: ValueKey(label),
     label: label,
+    hint: hint,
     initial: value,
     mobile: mobile,
     keyboard: TextInputType.name,
@@ -56,7 +57,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       ),
     ),
     const SizedBox(height: 19),
-    if (state.signUp) _field('FULL NAME', form.name, (v) => form.name = v),
+    if (state.signUp) _field('FULL NAME', form.name, (v) => form.name = v, hint: 'Rahul Sharma'),
     _field('MOBILE NUMBER', form.mobile, (v) => form.mobile = v, mobile: true),
     Text('By continuing you accept the Terms and Privacy Policy.', style: ts(12, w6, context.c.muted)),
     const SizedBox(height: 14),

@@ -60,7 +60,8 @@ class NetworkExceptions {
         error.type == DioExceptionType.receiveTimeout) {
       return "Connection timeout, please try again.";
     } else if (error.type == DioExceptionType.connectionError) {
-      return "No internet connection, please try again.";
+      // Also covers a server that is down or, on web, one that blocks this origin.
+      return "Could not reach the server. Check your connection and try again.";
     } else if (error.type == DioExceptionType.badResponse) {
       final statusCode = error.response?.statusCode ?? 0;
       switch (statusCode) {

@@ -15,7 +15,7 @@ class WalletScreen extends StatelessWidget {
     trailing: TpIcons.wallet,
     children: [
       BalanceCard(label: 'TwoPay wallet balance'),
-      SizedBox(height: 12),
+      SizedBox(height: 22),
       SectionTitle('Choose a bill category'),
       BillList(),
     ],

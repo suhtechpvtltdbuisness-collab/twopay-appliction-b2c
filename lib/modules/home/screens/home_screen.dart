@@ -177,16 +177,7 @@ class HomeScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 22),
-                Row(
-                  children: [
-                    Expanded(child: Text('Recent transactions', style: ts(19, w7, c.inkGreen))),
-                    TextButton(
-                      onPressed: () => tab(HomeTab.history),
-                      child: Text('View history', style: ts(12, w6, c.green)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
+                SectionHeader('Recent transactions', size: 19, action: 'View history', onTap: () => tab(HomeTab.history)),
                 ...asyncList(
                   orders,
                   onRetry: () => ref.invalidate(ordersProvider(allOrders)),

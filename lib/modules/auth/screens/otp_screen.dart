@@ -24,6 +24,31 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   late final _otp = TextEditingController(text: widget.args.request.devOtp);
   final _focus = FocusNode();
 
+  /// Keeps the same text field, and so the keyboard, when the page switches
+  /// between its two designs.
+  final _boxesKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _otp.addListener(_onCode);
+    _focus.addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  /// The caret is hidden, so typing always continues after the last digit.
+  void _onCode() {
+    final end = TextSelection.collapsed(offset: _otp.text.length);
+    if (_otp.selection != end) {
+      _otp.selection = end; // calls this listener again
+      return;
+    }
+    _refresh();
+  }
+
   @override
   void dispose() {
     _otp.dispose();
@@ -31,14 +56,52 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     super.dispose();
   }
 
+  Future<void> _verify() async {
+    final accepted = await ref.read(otpProvider(widget.args).notifier).verify(_otp.text);
+    if (accepted || !mounted) return;
+    _otp.clear();
+    _focus.requestFocus();
+  }
+
   Widget _resendButton() {
-    final wait = ref.watch(otpProvider(widget.args)).wait;
-    return TextButton(
-      onPressed: wait > 0 ? null : ref.read(otpProvider(widget.args).notifier).resend,
-      child: Text(
-        wait > 0 ? 'Resend OTP in ${wait}s' : 'Resend OTP',
-        style: ts(13, w6, wait > 0 ? context.c.muted : context.c.green),
-      ),
+    final c = context.c;
+    final state = ref.watch(otpProvider(widget.args));
+    final enabled = state.wait == 0 && !state.busy;
+    return Column(
+      children: [
+        if (state.resent)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TpIcon(TpIcons.check, color: c.green, size: 16),
+                const SizedBox(width: 6),
+                Flexible(child: Text('New OTP sent to +91 ${widget.args.mobile}', style: ts(13, w6, c.green))),
+              ],
+            ),
+          ),
+        TextButton(
+          onPressed: enabled ? ref.read(otpProvider(widget.args).notifier).resend : null,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (state.resending) ...[
+                SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.green)),
+                const SizedBox(width: 10),
+              ],
+              Text(
+                state.resending
+                    ? 'Sending OTP…'
+                    : state.wait > 0
+                    ? 'Resend OTP in ${state.wait}s'
+                    : 'Resend OTP',
+                style: ts(13, w6, enabled || state.resending ? c.green : c.muted),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -46,6 +109,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
     final c = context.c;
     final code = _otp.text;
     return Container(
+      key: _boxesKey,
       padding: const EdgeInsets.fromLTRB(15, 11, 15, 17),
       decoration: BoxDecoration(color: c.mint, borderRadius: BorderRadius.circular(14)),
       child: Column(
@@ -55,42 +119,49 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           const SizedBox(height: 15),
           Stack(
             children: [
-              // Invisible field that receives typing and autofill.
+              Row(
+                children: [
+                  for (var i = 0; i < 6; i++) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: Container(
+                        height: 45,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: c.card,
+                          // Marks the box the next digit goes into.
+                          border: Border.all(color: _focus.hasFocus && i == code.length ? c.green : c.line),
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          i < code.length ? code[i] : '–',
+                          style: i < code.length ? ts(16, w7, c.ink) : placeholderStyle(ts(16, w7, c.ink), c),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              // Invisible field over the boxes. It takes the taps itself, so
+              // tapping reopens a keyboard that was closed half way.
               Positioned.fill(
                 child: Opacity(
                   opacity: 0,
+                  alwaysIncludeSemantics: true,
                   child: TextField(
                     controller: _otp,
                     focusNode: _focus,
+                    autofocus: true,
+                    // The only field here, so a stray click must not stop typing.
+                    onTapOutside: (_) {},
+                    showCursor: false,
+                    enableInteractiveSelection: false,
+                    selectAllOnFocus: false,
                     keyboardType: TextInputType.number,
                     autofillHints: const [AutofillHints.oneTimeCode],
                     maxLength: 6,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (_) => setState(() {}),
                   ),
-                ),
-              ),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _focus.requestFocus,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < 6; i++) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: Container(
-                          height: 45,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: c.card,
-                            border: Border.all(color: c.line),
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: Text(i < code.length ? code[i] : '–', style: ts(16, w7, c.ink)),
-                        ),
-                      ),
-                    ],
-                  ],
                 ),
               ),
             ],
@@ -103,9 +174,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final loading = ref.watch(otpProvider(widget.args).select((s) => s.loading));
+    final loading = ref.watch(otpProvider(widget.args).select((s) => s.verifying));
     // A resent code replaces what was typed.
-    ref.listen(otpProvider(widget.args).select((s) => s.request), (_, next) => _otp.text = next.devOtp);
+    ref.listen(otpProvider(widget.args).select((s) => s.request), (_, next) {
+      _otp.text = next.devOtp;
+      _focus.requestFocus();
+    });
     if (_otp.text.length == 6) {
       return NavyPage(
         kicker: 'ACCOUNT',
@@ -120,7 +194,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
             'Verify and continue',
             arrow: true,
             loading: loading,
-            onTap: () => ref.read(otpProvider(widget.args).notifier).verify(_otp.text),
+            onTap: _verify,
           ),
           _resendButton(),
         ],

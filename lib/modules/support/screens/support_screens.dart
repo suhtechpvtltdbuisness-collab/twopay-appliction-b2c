@@ -6,6 +6,7 @@ import '../../../utils/format.dart';
 import '../../../widgets/input_card.dart';
 import '../../../widgets/ui.dart';
 import '../../bills/providers/bills_provider.dart';
+import '../models/faq.dart';
 import '../providers/support_provider.dart';
 import '../../bills/models/complaint.dart';
 import '../providers/complaints_provider.dart';
@@ -50,7 +51,7 @@ class HelpCentreScreen extends ConsumerWidget {
       ...asyncList(
         ref.watch(faqsProvider),
         onRetry: () => ref.invalidate(faqsProvider),
-        data: (faqs) => [for (final f in faqs) InfoCard(label: 'FAQ', value: f.question, note: f.answer)],
+        data: (faqs) => [_FaqList(faqs)],
       ),
       const SizedBox(height: 10),
       TpButton('Back to support', onTap: () => goBack(context)),
@@ -58,9 +59,76 @@ class HelpCentreScreen extends ConsumerWidget {
   );
 }
 
-InputCard _input(BuildContext context, String label, ValueChanged<String> onChanged, {String initial = '', TextInputType keyboard = TextInputType.text, bool mobile = false, Key? key}) => InputCard(
+/// Questions that drop open to show the answer, one at a time.
+class _FaqList extends StatefulWidget {
+  final List<Faq> faqs;
+  const _FaqList(this.faqs);
+
+  @override
+  State<_FaqList> createState() => _FaqListState();
+}
+
+class _FaqListState extends State<_FaqList> {
+  static const _duration = Duration(milliseconds: 200);
+  int? _open;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, f) in widget.faqs.indexed)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Semantics(
+              button: true,
+              expanded: i == _open,
+              child: Tap(
+                onTap: () => setState(() => _open = i == _open ? null : i),
+                color: c.card,
+                border: i == _open ? c.teal : c.line,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(child: Text(f.question, style: ts(15, w6, c.ink, height: 1.35))),
+                        const SizedBox(width: 12),
+                        // Points down when closed and up when open.
+                        AnimatedRotation(
+                          turns: i == _open ? -0.25 : 0.25,
+                          duration: _duration,
+                          child: TpIcon(TpIcons.chevronRight, color: i == _open ? c.teal : c.muted, size: 18),
+                        ),
+                      ],
+                    ),
+                    AnimatedSize(
+                      duration: _duration,
+                      curve: Curves.easeOut,
+                      alignment: Alignment.topCenter,
+                      child: i == _open
+                          ? Padding(
+                              padding: const EdgeInsets.only(top: 10),
+                              child: Text(f.answer, style: ts(13, w4, c.muted, height: 1.5)),
+                            )
+                          : const SizedBox(width: double.infinity),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+InputCard _input(BuildContext context, String label, ValueChanged<String> onChanged, {String hint = '', String initial = '', TextInputType keyboard = TextInputType.text, bool mobile = false, Key? key}) => InputCard(
   key: key ?? ValueKey(label),
   label: label,
+  hint: hint,
   initial: initial,
   keyboard: keyboard,
   mobile: mobile,
@@ -94,8 +162,8 @@ class _RaiseTicketScreenState extends ConsumerState<RaiseTicketScreen> {
           if (v != null) form.setCategory(v);
         },
       ),
-      _input(context, 'BOOKING / TRANSACTION ID (OPTIONAL)', (v) => form.reference = v),
-      _input(context, 'MESSAGE', (v) => form.message = v),
+      _input(context, 'BOOKING / TRANSACTION ID (OPTIONAL)', (v) => form.reference = v, hint: 'Enter booking or transaction ID'),
+      _input(context, 'MESSAGE', (v) => form.message = v, hint: 'Describe your issue'),
       const SizedBox(height: 10),
       TpButton('Submit request', loading: state.loading, onTap: form.submit),
     ],
@@ -185,10 +253,10 @@ class _ContactScreenState extends ConsumerState<ContactScreen> {
     title: 'Contact us',
     subtitle: 'Send us a message.',
     children: [
-      _input(context, 'NAME', (v) => form.name = v, keyboard: TextInputType.name),
-      _input(context, 'EMAIL', (v) => form.email = v, keyboard: TextInputType.emailAddress),
-      _input(context, 'SUBJECT', (v) => form.subject = v),
-      _input(context, 'MESSAGE', (v) => form.message = v),
+      _input(context, 'NAME', (v) => form.name = v, hint: 'Rahul Sharma', keyboard: TextInputType.name),
+      _input(context, 'EMAIL', (v) => form.email = v, hint: 'rahul@example.com', keyboard: TextInputType.emailAddress),
+      _input(context, 'SUBJECT', (v) => form.subject = v, hint: 'Refund for a cancelled ticket'),
+      _input(context, 'MESSAGE', (v) => form.message = v, hint: 'Describe your issue'),
       TpButton('Send message', loading: loading, onTap: form.send),
     ],
   );
@@ -220,21 +288,22 @@ class _ComplaintsScreenState extends ConsumerState<ComplaintsScreen> {
     title: 'Bill complaints',
     subtitle: 'Raise and track complaints.',
     children: [
-      _input(context, 'B-CONNECT TRANSACTION ID', (v) => form.txnRefId = v, initial: form.txnRefId, key: ValueKey('txn-${state.picked}')),
+      _input(context, 'B-CONNECT TRANSACTION ID', (v) => form.txnRefId = v, hint: 'Enter transaction ID', initial: form.txnRefId, key: ValueKey('txn-${state.picked}')),
       InfoCard(
         label: 'REASON',
         value: state.disposition.isEmpty ? 'Select a reason' : state.disposition,
+        placeholder: state.disposition.isEmpty,
         valueSize: 14,
         onTap: form.chooseReason,
       ),
-      _input(context, 'DESCRIPTION', (v) => form.description = v),
+      _input(context, 'DESCRIPTION', (v) => form.description = v, hint: 'Describe the problem'),
       TpButton('Register complaint', loading: state.busy, onTap: form.raise),
       const SizedBox(height: 24),
       _input(context, 'FIND TRANSACTION BY MOBILE', (v) => form.mobile = v, mobile: true),
       if (state.lookup == null)
         TpButton('Send OTP', kind: ButtonKind.mint, onTap: form.sendOtp)
       else ...[
-        _input(context, 'OTP', (v) => form.otp = v, initial: form.otp, keyboard: TextInputType.number),
+        _input(context, 'OTP', (v) => form.otp = v, hint: 'Enter OTP', initial: form.otp, keyboard: TextInputType.number),
         TpButton('Verify and search', kind: ButtonKind.mint, onTap: form.search),
       ],
       const SizedBox(height: 10),
@@ -249,7 +318,7 @@ class _ComplaintsScreenState extends ConsumerState<ComplaintsScreen> {
           ),
       ],
       const SizedBox(height: 24),
-      _input(context, 'TRACK BY COMPLAINT ID', (v) => form.trackId = v),
+      _input(context, 'TRACK BY COMPLAINT ID', (v) => form.trackId = v, hint: 'Enter complaint ID'),
       TpButton('Track', kind: ButtonKind.mint, onTap: form.track),
       const SizedBox(height: 10),
       if (state.tracked case final c?) _complaint(c),

@@ -47,15 +47,7 @@ class HistoryScreen extends ConsumerWidget {
     subtitle: 'Your recent activity',
     trailing: TpIcons.clock,
     children: [
-      Row(
-        children: [
-          const Expanded(child: SectionTitle('Recent activity')),
-          TextButton(
-            onPressed: () => ref.invalidate(ordersProvider),
-            child: Text('Refresh', style: ts(12, w6, context.c.green)),
-          ),
-        ],
-      ),
+      SectionHeader('Recent activity', action: 'Refresh', onTap: () => ref.invalidate(ordersProvider)),
       ...asyncList(
         ref.watch(ordersProvider(allOrders)),
         onRetry: () => ref.invalidate(ordersProvider),

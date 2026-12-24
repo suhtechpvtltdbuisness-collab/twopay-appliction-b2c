@@ -41,9 +41,10 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
     final c = context.c;
     final loading = ref.watch(profileFormProvider(widget.user));
     final form = ref.read(profileFormProvider(widget.user).notifier);
-    Widget field(String label, String value, ValueChanged<String> onChanged, [TextInputType keyboard = TextInputType.name]) => InputCard(
+    Widget field(String label, String hint, String value, ValueChanged<String> onChanged, [TextInputType keyboard = TextInputType.name]) => InputCard(
       key: ValueKey(label),
       label: label,
+      hint: hint,
       initial: value,
       keyboard: keyboard,
       onChanged: onChanged,
@@ -53,9 +54,9 @@ class _ProfileFormState extends ConsumerState<_ProfileForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        field('FIRST NAME', form.first, (v) => form.first = v),
-        field('LAST NAME', form.last, (v) => form.last = v),
-        field('EMAIL', form.email, (v) => form.email = v, TextInputType.emailAddress),
+        field('FIRST NAME', 'Rahul', form.first, (v) => form.first = v),
+        field('LAST NAME', 'Sharma', form.last, (v) => form.last = v),
+        field('EMAIL', 'rahul@example.com', form.email, (v) => form.email = v, TextInputType.emailAddress),
         InfoCard(label: 'MOBILE', value: widget.user.mobile, note: 'Verified · cannot be changed here'),
         const SizedBox(height: 10),
         TpButton('Save', loading: loading, onTap: form.save),
@@ -118,9 +119,10 @@ class _SavedPassengersScreenState extends ConsumerState<SavedPassengersScreen> {
     final c = context.c;
     final state = ref.watch(passengerFormProvider);
     final form = ref.read(passengerFormProvider.notifier);
-    Widget field(String label, ValueChanged<String> onChanged, TextInputType keyboard) => InputCard(
+    Widget field(String label, String hint, ValueChanged<String> onChanged, TextInputType keyboard) => InputCard(
       key: ValueKey('$label-${state.saved}'),
       label: label,
+      hint: hint,
       initial: '',
       keyboard: keyboard,
       onChanged: onChanged,
@@ -147,11 +149,12 @@ class _SavedPassengersScreenState extends ConsumerState<SavedPassengersScreen> {
           ],
         ),
         const SizedBox(height: 16),
-        field('FULL NAME', (v) => form.name = v, TextInputType.name),
-        field('AGE', (v) => form.age = v, TextInputType.number),
+        field('FULL NAME', 'Rahul Sharma', (v) => form.name = v, TextInputType.name),
+        field('AGE', '28', (v) => form.age = v, TextInputType.number),
         InfoCard(
           label: 'GENDER',
           value: state.gender.isEmpty ? 'Select gender' : sentence(state.gender),
+          placeholder: state.gender.isEmpty,
           onTap: () async {
             final v = await pickOption(context, 'Select gender', genders);
             if (v != null) form.setGender(v.toUpperCase());

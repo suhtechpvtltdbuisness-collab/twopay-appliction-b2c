@@ -62,7 +62,8 @@ class PhoneFrame extends StatelessWidget {
       );
     }
     final size = Size(390, media.size.height.clamp(0, 844));
-    const insets = EdgeInsets.only(top: 44, bottom: 20);
+    // No status bar or notch to clear here, only the rounded corners.
+    const insets = EdgeInsets.only(top: 20, bottom: 12);
     return ColoredBox(
       color: const Color(0xFFDDE3EA),
       child: Center(

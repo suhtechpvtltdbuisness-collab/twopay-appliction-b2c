@@ -29,9 +29,10 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
     final form = ref.read(passengerDetailsProvider.notifier);
     final c = context.c;
 
-    Widget card(Key key, String label, String value, ValueChanged<String> onChanged, {String note = '', TextInputType keyboard = TextInputType.text, bool mobile = false}) => InputCard(
+    Widget card(Key key, String label, String value, ValueChanged<String> onChanged, {String hint = '', String note = '', TextInputType keyboard = TextInputType.text, bool mobile = false}) => InputCard(
       key: key,
       label: label,
+      hint: hint,
       initial: value,
       note: note,
       mobile: mobile,
@@ -61,11 +62,13 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
             'FULL NAME',
             t.name,
             (v) => flights.setTraveller(i, current(i).copyWith(name: v)),
+            hint: 'Rahul Sharma',
             keyboard: TextInputType.name,
           ),
           InfoCard(
             label: 'DATE OF BIRTH',
             value: t.dob == null ? 'Select date of birth' : longDate(t.dob!),
+            placeholder: t.dob == null,
             onTap: () async {
               final v = await pickDate(context, initial: t.dob ?? DateTime(1995), first: DateTime(1920), last: today());
               if (v != null) flights.setTraveller(i, current(i).copyWith(dob: v));
@@ -74,13 +77,14 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
           InfoCard(
             label: 'GENDER',
             value: t.gender.isEmpty ? 'Select gender' : sentence(t.gender),
+            placeholder: t.gender.isEmpty,
             onTap: () async {
               final v = await pickOption(context, 'Select gender', genders);
               if (v != null) flights.setTraveller(i, current(i).copyWith(gender: v.toUpperCase()));
             },
           ),
         ],
-        card(const ValueKey('email'), 'CONTACT EMAIL', form.email, (v) => form.email = v, note: 'Your ticket and receipt go to this address.', keyboard: TextInputType.emailAddress),
+        card(const ValueKey('email'), 'CONTACT EMAIL', form.email, (v) => form.email = v, hint: 'rahul@example.com', note: 'Your ticket and receipt go to this address.', keyboard: TextInputType.emailAddress),
         card(const ValueKey('mobile'), 'CONTACT MOBILE', form.mobile, (v) => form.mobile = v, mobile: true),
         const Spacer(),
         const SizedBox(height: 16),
@@ -147,6 +151,7 @@ class _FareScreenState extends ConsumerState<FareScreen> {
         const SizedBox(height: 12),
         InputCard(
           label: 'COUPON CODE (OPTIONAL)',
+          hint: 'Enter coupon code',
           initial: d.offerCode,
           onChanged: (v) => fare.code = v.toUpperCase(),
           labelStyle: ts(10, w7, c.teal),

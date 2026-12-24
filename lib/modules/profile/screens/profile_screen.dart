@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
-import '../../auth/providers/auth_provider.dart';
 import '../../../utils/theme/theme_provider.dart';
+import '../widgets/logout_dialog.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -32,11 +32,11 @@ class ProfileScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('App theme', style: ts(15, w6, c.inkGreen)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   for (final choice in AppThemeChoice.values) ...[
-                    if (choice.index > 0) const SizedBox(width: 14),
+                    if (choice.index > 0) const SizedBox(width: 10),
                     Expanded(
                       child: Semantics(
                         selected: choice == theme,
@@ -67,21 +67,11 @@ class ProfileScreen extends ConsumerWidget {
         RowCard(title: 'KYC (retailers)', onTap: () => open(AppRoutes.kyc)),
         RowCard(title: 'Saved passengers', onTap: () => open(AppRoutes.savedPassengers)),
         RowCard(title: 'My bill payments', onTap: () => open(AppRoutes.savedBillers)),
-        RowCard(
-          title: 'Language',
-          subtitle: 'English • हिन्दी • తెలుగు',
-          onTap: () async {
-            final v = await pickOption(context, 'Select language', ['English', 'हिन्दी', 'తెలుగు']);
-            if (v != null && v != 'English' && context.mounted) {
-              showMessage(context, '$v translation is not available yet');
-            }
-          },
-        ),
         RowCard(title: 'Help & support', onTap: () => open(AppRoutes.support)),
         RowCard(
           title: 'Log out',
           trailing: const SizedBox.shrink(),
-          onTap: () => ref.read(authProvider.notifier).logout(),
+          onTap: () => LogoutDialog.show(context),
         ),
       ],
     );

@@ -18,7 +18,7 @@ class BusesScreen extends ConsumerStatefulWidget {
 }
 
 class _BusesScreenState extends ConsumerState<BusesScreen> {
-  Widget _field(String label, String value, VoidCallback onTap) {
+  Widget _field(String label, String? value, VoidCallback onTap, {String prompt = ''}) {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -37,7 +37,7 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
                 children: [
                   Text(label, style: ts(12, w6, c.mutedGreen)),
                   const SizedBox(height: 4),
-                  Text(value, style: ts(15, w5, c.inkGreen)),
+                  Text(value ?? prompt, style: value == null ? placeholderStyle(ts(15, w5, c.inkGreen), c) : ts(15, w5, c.inkGreen)),
                 ],
               ),
             ),
@@ -55,11 +55,11 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
       ref.watch(busCitiesProvider),
       onRetry: () => ref.invalidate(busCitiesProvider),
       data: (cities) => [
-        _field('From', state.from ?? 'Select city', () async {
+        _field('From', state.from, prompt: 'Select city', () async {
           final v = await pickOption(context, 'From', cities);
           if (v != null) form.setFrom(v);
         }),
-        _field('To', state.to ?? 'Select city', () async {
+        _field('To', state.to, prompt: 'Select city', () async {
           final v = await pickOption(context, 'To', cities);
           if (v != null) form.setTo(v);
         }),
@@ -137,11 +137,11 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
         ),
       ),
       box(Text('Green: Available   •   Grey: Booked${total > 0 ? '\nSelected fare ${money(total)}' : ''}', style: ts(14, w6, c.inkGreen))),
-      _field('Boarding point', state.boarding ?? 'Select boarding point', () async {
+      _field('Boarding point', state.boarding, prompt: 'Select boarding point', () async {
         final v = await pickOption(context, 'Select boarding point', state.bus!.boardingPoints);
         if (v != null) form.setBoarding(v);
       }),
-      _field('Dropping point', state.dropping ?? 'Select dropping point', () async {
+      _field('Dropping point', state.dropping, prompt: 'Select dropping point', () async {
         final v = await pickOption(context, 'Select dropping point', state.bus!.droppingPoints);
         if (v != null) form.setDropping(v);
       }),
@@ -150,6 +150,7 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
         InputCard(
           key: ValueKey('name-$number'),
           label: 'FULL NAME',
+          hint: 'Rahul Sharma',
           initial: state.chosen[number]!.name,
           keyboard: TextInputType.name,
           onChanged: (v) => form.editPassenger(number, (p) => p.copyWith(name: v)),
@@ -159,13 +160,14 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
         InputCard(
           key: ValueKey('age-$number'),
           label: 'AGE',
+          hint: '28',
           initial: state.chosen[number]!.age?.toString() ?? '',
           keyboard: TextInputType.number,
           onChanged: (v) => form.editPassenger(number, (p) => Traveller(name: p.name, gender: p.gender, seat: p.seat, age: int.tryParse(v))),
           labelStyle: ts(12, w6, c.mutedGreen),
           valueStyle: ts(15, w5, c.inkGreen),
         ),
-        _field('Gender', state.chosen[number]!.gender.isEmpty ? 'Select gender' : sentence(state.chosen[number]!.gender), () async {
+        _field('Gender', state.chosen[number]!.gender.isEmpty ? null : sentence(state.chosen[number]!.gender), prompt: 'Select gender', () async {
           final v = await pickOption(context, 'Gender of seat $number', genders);
           if (v != null) form.editPassenger(number, (p) => p.copyWith(gender: v.toUpperCase()));
         }),
@@ -182,6 +184,7 @@ class _BusesScreenState extends ConsumerState<BusesScreen> {
       InputCard(
         key: const ValueKey('bus-email'),
         label: 'CONTACT EMAIL',
+        hint: 'rahul@example.com',
         initial: form.email,
         keyboard: TextInputType.emailAddress,
         onChanged: (v) => form.email = v,

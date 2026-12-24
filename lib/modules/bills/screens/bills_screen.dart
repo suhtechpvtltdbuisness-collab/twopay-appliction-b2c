@@ -50,6 +50,7 @@ class _BillersScreenState extends State<BillersScreen> {
       children: [
         InputCard(
           label: 'Search biller',
+          hint: 'Type a biller name',
           initial: '',
           onChanged: (v) => setState(() => _query = v),
           labelStyle: ts(12, w6, c.mutedGreen),
@@ -80,9 +81,10 @@ class _BillerScreenState extends ConsumerState<BillerScreen> {
     final c = context.c;
     final state = ref.watch(billerFormProvider(widget.billerId));
     final form = ref.read(billerFormProvider(widget.billerId).notifier);
-    InputCard input(String key, String label, ValueChanged<String> onChanged, {TextInputType keyboard = TextInputType.text}) => InputCard(
+    InputCard input(String key, String label, ValueChanged<String> onChanged, {String hint = '', TextInputType keyboard = TextInputType.text}) => InputCard(
       key: ValueKey(key),
       label: label,
+      hint: hint,
       initial: '',
       keyboard: keyboard,
       onChanged: onChanged,
@@ -107,6 +109,9 @@ class _BillerScreenState extends ConsumerState<BillerScreen> {
             'in-${field.name}',
             field.optional ? '${field.name} (optional)' : field.name,
             (v) => form.edit(field.name, v),
+            hint: field.type == 'NUMERIC' && field.minLength > 0 && field.minLength == field.maxLength
+                ? '${field.minLength}-digit number'
+                : 'As shown on your bill',
             keyboard: field.type == 'NUMERIC' ? TextInputType.number : TextInputType.text,
           ),
       if (biller.canFetch && quote == null)
@@ -131,7 +136,7 @@ class _BillerScreenState extends ConsumerState<BillerScreen> {
             onTap: () => form.toggleOption(o),
           ),
         if (const ['ANY', 'EXACT_AND_ABOVE', 'EXACT_AND_BELOW'].contains(biller.exactness))
-          input('other-amount', 'Other amount in ₹ (optional)', (v) => form.amount = v, keyboard: const TextInputType.numberWithOptions(decimal: true)),
+          input('other-amount', 'Other amount in ₹ (optional)', (v) => form.amount = v, hint: '500', keyboard: const TextInputType.numberWithOptions(decimal: true)),
         TpButton('Continue to pay', kind: ButtonKind.green, onTap: () => form.payFetched(biller)),
       ],
       if (quote == null && (biller.quickPay || !biller.canFetch)) ...[
@@ -153,7 +158,7 @@ class _BillerScreenState extends ConsumerState<BillerScreen> {
             ],
           )
         else
-          input('amount', 'Amount in ₹', (v) => form.amount = v, keyboard: const TextInputType.numberWithOptions(decimal: true)),
+          input('amount', 'Amount in ₹', (v) => form.amount = v, hint: '500', keyboard: const TextInputType.numberWithOptions(decimal: true)),
         TpButton('Continue to pay', kind: ButtonKind.green, loading: state.loading, onTap: () => form.payDirect(biller)),
       ],
     ];

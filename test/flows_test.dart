@@ -72,6 +72,15 @@ void main() {
 
     await tap(t, 'Profile');
     await tap(t, 'Log out');
+    await shot(t, 'logout_dialog');
+    // Cancelling keeps the session.
+    await tap(t, 'Cancel');
+    expect(find.text('Yes, log out'), findsNothing);
+    expect(server.count('POST', '/b2c/auth/logout'), 0);
+    expect(prefs.getString('refresh_token'), 'refresh-1');
+    await tap(t, 'Log out');
+    await tap(t, 'Yes, log out');
+    expect(find.text('Yes, log out'), findsNothing);
     expect(find.text('Get Started'), findsOneWidget);
     expect(server.last('POST', '/b2c/auth/logout').body, {'refreshToken': 'refresh-1'});
     expect(prefs.getString('refresh_token'), isNull);
@@ -97,6 +106,66 @@ void main() {
     await tap(t, find.textContaining('Resend'));
     expect(server.last('POST', '/b2c/auth/resend-otp').body, {'requestId': 'req1'});
     expect(code(), '123456');
+    await tap(t, 'Verify and continue');
+    expect(find.text('Quick actions'), findsOneWidget);
+  });
+
+  testWidgets('OTP: half-typed codes stay editable, resend shows progress', (t) async {
+    final server = FakeServer();
+    server.overrides['POST /b2c/auth/send-otp'] = (_) => (200, {'requestId': 'req1', 'resendAfterSeconds': 1});
+    await startApp(t, prefs: {'onboarding_seen': true}, server: server);
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    if (find.text('Get Started').evaluate().isNotEmpty) {
+      await tap(t, 'Get Started');
+    }
+    await type(t, 'FULL NAME', 'Asha Rao');
+    await type(t, 'MOBILE NUMBER', '9812345678');
+    await tap(t, 'Send OTP');
+
+    String code() => t.widget<TextField>(find.byType(TextField)).controller!.text;
+    // Types like a keyboard: only works while the field is really connected.
+    Future<void> key(String text) async {
+      expect(t.testTextInput.isVisible, isTrue);
+      t.testTextInput.updateEditingValue(
+        TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length)),
+      );
+      await t.pumpAndSettle();
+      expect(code(), text);
+    }
+
+    await key('123');
+    // The keyboard is closed half way, then a tap on the boxes reopens it.
+    t.testTextInput.hide();
+    await t.tap(find.byType(TextField));
+    await t.pumpAndSettle();
+    await key('1234');
+    // Completing the code and deleting a digit switches the page both ways.
+    await key('123456');
+    expect(find.text('Verify and continue'), findsOneWidget);
+    await key('12345');
+    expect(find.text('Verify and continue'), findsNothing);
+    await key('000000');
+    await shot(t, 'otp_full');
+
+    // A refused code is cleared and can be retyped at once.
+    await tap(t, 'Verify and continue');
+    expect(code(), '');
+    await key('12');
+    await shot(t, 'otp_half');
+
+    await t.pump(const Duration(seconds: 2));
+    await t.tap(find.text('Resend OTP'));
+    await t.pump();
+    expect(find.text('Sending OTP…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await settle(t);
+    expect(find.text('New OTP sent to +91 9812345678'), findsOneWidget);
+    expect(find.textContaining('Resend OTP in'), findsOneWidget);
+    expect(server.count('POST', '/b2c/auth/resend-otp'), 1);
+    expect(code(), '');
+    await shot(t, 'otp_resent');
+    await key('123456');
     await tap(t, 'Verify and continue');
     expect(find.text('Quick actions'), findsOneWidget);
   });

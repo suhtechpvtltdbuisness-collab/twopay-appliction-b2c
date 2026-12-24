@@ -15,7 +15,7 @@ class RechargeScreen extends ConsumerStatefulWidget {
 }
 
 class _RechargeScreenState extends ConsumerState<RechargeScreen> {
-  Widget _field(TpIcons icon, String label, String value, VoidCallback onTap) {
+  Widget _field(TpIcons icon, String label, String? value, VoidCallback onTap, {String prompt = ''}) {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -34,7 +34,7 @@ class _RechargeScreenState extends ConsumerState<RechargeScreen> {
                 children: [
                   Text(label, style: ts(12, w6, c.mutedGreen)),
                   const SizedBox(height: 4),
-                  Text(value, style: ts(15, w5, c.inkGreen)),
+                  Text(value ?? prompt, style: value == null ? placeholderStyle(ts(15, w5, c.inkGreen), c) : ts(15, w5, c.inkGreen)),
                 ],
               ),
             ),
@@ -75,7 +75,7 @@ class _RechargeScreenState extends ConsumerState<RechargeScreen> {
             ref.watch(operatorsProvider),
             onRetry: () => ref.invalidate(operatorsProvider),
             data: (operators) => [
-              _field(TpIcons.chevronRight, 'Operator', selected?.name ?? 'Select operator', () async {
+              _field(TpIcons.chevronRight, 'Operator', selected?.name, prompt: 'Select operator', () async {
                 final v = await pickOption(context, 'Select operator', [for (final o in operators) o.name]);
                 if (v != null) form.selectOperator(operators.firstWhere((o) => o.name == v));
               }),

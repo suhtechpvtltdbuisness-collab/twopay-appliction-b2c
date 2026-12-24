@@ -22,11 +22,17 @@ String groupMobile(String digits) =>
 String mobileDigits(String value) =>
     value.replaceFirst('+91', '').replaceAll(RegExp(r'\D'), '');
 
+/// Example number for every mobile field.
+const mobileHint = '98765 43210';
+
 bool isValidMobile(String value) => mobileDigits(value).length == 10;
 
 /// A design card whose value is typed directly in place.
 class InputCard extends StatefulWidget {
   final String label;
+
+  /// Example value shown while the field is empty.
+  final String hint;
   final String initial;
   final ValueChanged<String> onChanged;
   final String note;
@@ -40,6 +46,7 @@ class InputCard extends StatefulWidget {
   const InputCard({
     super.key,
     required this.label,
+    this.hint = '',
     required this.initial,
     required this.onChanged,
     required this.labelStyle,
@@ -95,6 +102,8 @@ class _InputCardState extends State<InputCard> {
         Text(widget.label, style: widget.labelStyle),
         const SizedBox(height: 4),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
             if (widget.mobile) Text('+91 ', style: widget.valueStyle),
             Expanded(
@@ -108,9 +117,11 @@ class _InputCardState extends State<InputCard> {
                 textCapitalization: widget.keyboard == TextInputType.name
                     ? TextCapitalization.words
                     : TextCapitalization.none,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isCollapsed: true,
-                  hintText: 'Type here',
+                  hintText: widget.hint.isEmpty && widget.mobile ? mobileHint : widget.hint,
+                  hintStyle: placeholderStyle(widget.valueStyle, c),
+                  hintMaxLines: 1,
                   border: InputBorder.none,
                   filled: false,
                   hoverColor: Colors.transparent,

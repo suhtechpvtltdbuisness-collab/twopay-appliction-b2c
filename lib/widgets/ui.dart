@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../constants/app_colors.dart';
 import '../roots/routes.dart';
 import '../utils/theme/app_theme.dart';
 import '../utils/theme/palette.dart';
@@ -195,7 +196,7 @@ class GreenPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
-                    height: back ? 48 : 52,
+                    height: back ? 48 : 12,
                     child: back
                         ? Row(
                             children: [
@@ -339,7 +340,7 @@ class Tap extends StatelessWidget {
   );
 }
 
-enum ButtonKind { navy, mint, green }
+enum ButtonKind { navy, mint, green, red }
 
 class TpButton extends StatelessWidget {
   final String label;
@@ -365,6 +366,7 @@ class TpButton extends StatelessWidget {
       ButtonKind.navy => (c.navy, Colors.white, 50.0),
       ButtonKind.mint => (c.mint, c.teal, 45.0),
       ButtonKind.green => (c.green, Colors.white, 52.0),
+      ButtonKind.red => (AppColors.darkRed, Colors.white, 48.0),
     };
     final color = disabled ? c.line.withValues(alpha: 0.7) : bg;
     final text = disabled ? c.muted : fg;
@@ -405,12 +407,20 @@ class TpButton extends StatelessWidget {
   }
 }
 
+/// An empty field's text: the value's own size, lighter so it does not read as filled in.
+TextStyle placeholderStyle(TextStyle value, Palette c) =>
+    // Built with ts, since each Inter weight is its own font family.
+    ts(value.fontSize!, w4, c.muted.withValues(alpha: 0.75), height: value.height);
+
 /// Label / value / note card used across the navy screens.
 class InfoCard extends StatelessWidget {
   final String label;
   final String value;
   final String note;
   final bool tinted;
+
+  /// True while [value] is only a prompt such as "Select gender".
+  final bool placeholder;
   final double valueSize;
   final VoidCallback? onTap;
 
@@ -420,6 +430,7 @@ class InfoCard extends StatelessWidget {
     required this.value,
     this.note = '',
     this.tinted = false,
+    this.placeholder = false,
     this.valueSize = 16,
     this.onTap,
   });
@@ -427,6 +438,7 @@ class InfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final valueStyle = ts(valueSize, w7, c.ink, height: 1.35);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Tap(
@@ -439,7 +451,7 @@ class InfoCard extends StatelessWidget {
           children: [
             Text(label, style: ts(10, w7, c.teal)),
             const SizedBox(height: 4),
-            Text(value, style: ts(valueSize, w7, c.ink, height: 1.35)),
+            Text(value, style: placeholder ? placeholderStyle(valueStyle, c) : valueStyle),
             if (note.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(note, style: ts(12, w5, c.muted)),
@@ -527,6 +539,39 @@ class SectionTitle extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 12),
     child: Text(text, style: ts(size, w7, context.c.inkGreen)),
   );
+}
+
+/// A section title with a text action at the right edge, on one line.
+class SectionHeader extends StatelessWidget {
+  final String text, action;
+  final VoidCallback onTap;
+  final double size;
+  const SectionHeader(this.text, {super.key, required this.action, required this.onTap, this.size = 16});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: ts(size, w7, c.inkGreen))),
+          TextButton(
+            onPressed: onTap,
+            // No side padding, so the label lines up with the cards below.
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(48, 36),
+              alignment: Alignment.centerRight,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              overlayColor: Colors.transparent,
+            ),
+            child: Text(action, style: ts(12, w6, c.green)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// White bottom sheet with a title, close button and a list of choices.
