@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../data/models.dart';
 import '../modules/auth/screens/login_screen.dart';
 import '../modules/auth/screens/otp_screen.dart';
 import '../modules/bills/screens/bills_screen.dart';
@@ -17,6 +16,8 @@ import '../modules/splashandonboarding/onboarding_screen.dart';
 import '../modules/splashandonboarding/splash_screen.dart';
 import '../modules/splashandonboarding/welcome_screen.dart';
 import '../modules/support/screens/support_screens.dart';
+import '../modules/bills/models/bill_category.dart';
+import '../modules/bills/models/bill_draft.dart';
 
 class AppRoutes {
   static final GlobalKey<NavigatorState> navigatorKey =

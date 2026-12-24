@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'constants/app_strings.dart';
-import 'data/providers.dart';
 import 'roots/routes.dart';
 import 'utils/snackbar_util.dart';
 import 'utils/theme/app_theme.dart';
+import 'utils/theme/theme_provider.dart';
 
 void main() {
   // A failed call shows its error with a retry button instead of being

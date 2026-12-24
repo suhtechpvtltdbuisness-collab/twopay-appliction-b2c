@@ -1,15 +1,17 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
 import '../../bottomnav/providers/bottom_nav_provider.dart';
+import '../../orders/providers/orders_provider.dart';
+import '../../../core/models/offer.dart';
+import '../../bills/models/bill_draft.dart';
+import '../providers/payment_methods_provider.dart';
+import '../providers/review_provider.dart';
 
 void _toTab(BuildContext context, WidgetRef ref, HomeTab tab) {
   ref.invalidate(ordersProvider);
@@ -71,62 +73,13 @@ class ReviewScreen extends ConsumerStatefulWidget {
 }
 
 class _ReviewScreenState extends ConsumerState<ReviewScreen> {
-  bool _loading = false;
-  bool _noGateway = false;
-
-  Future<void> _run(Future<void> Function() action) async {
-    setState(() => _loading = true);
-    await attempt(context, action);
-    if (mounted) setState(() => _loading = false);
-  }
-
-  /// Reads the order back and moves on only when the server says it is paid.
-  Future<void> _finish() async {
-    final order = await ref.read(repositoryProvider).order(widget.orderId);
-    if (!mounted) return;
-    ref.invalidate(orderProvider(widget.orderId));
-    ref.invalidate(ordersProvider);
-    switch (order.status) {
-      case 'PENDING_PAYMENT':
-        showMessage(context, 'The payment was not completed. You can try again.');
-      case 'CONFIRMED' || 'PROCESSING':
-        final route = switch (order.type) {
-          OrderType.flight => AppRoutes.confirmed,
-          OrderType.recharge => AppRoutes.success,
-          _ => AppRoutes.paid,
-        };
-        Navigator.pushReplacementNamed(context, route, arguments: order.id);
-      default:
-        Navigator.pushReplacementNamed(context, AppRoutes.ticket, arguments: order.id);
-    }
-  }
-
-  Future<void> _pay() => _run(() async {
-    final form = await ref.read(repositoryProvider).pay(widget.orderId);
-    if (!mounted) return;
-    if (form == null) return setState(() => _noGateway = true);
-    if (kIsWeb || WebViewPlatform.instance == null) {
-      return showMessage(context, 'Online payment is available in the Android and iOS app.');
-    }
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => GatewayScreen(action: form.action, fields: form.fields)),
-    );
-    await _finish();
-  });
-
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final value = ref.watch(orderProvider(widget.orderId));
     final order = value.value;
-    final repository = ref.read(repositoryProvider);
-
-    Future<void> change(Future<void> Function() action) => _run(() async {
-      await action();
-      ref.invalidate(orderProvider(widget.orderId));
-      ref.invalidate(orderOffersProvider(widget.orderId));
-    });
+    final state = ref.watch(reviewProvider(widget.orderId));
+    final review = ref.read(reviewProvider(widget.orderId).notifier);
 
     return NavyPage(
       kicker: 'CHECKOUT',
@@ -149,26 +102,23 @@ class _ReviewScreenState extends ConsumerState<ReviewScreen> {
               InfoCard(label: 'STATUS', value: o.statusLabel, note: o.isExpired ? 'Not paid in time. Please book again.' : '')
             else ...[
               if (o.offerCode.isNotEmpty)
-                TpButton('Remove coupon ${o.offerCode}', kind: ButtonKind.mint, onTap: () => change(() => repository.removeOffer(o.id)))
+                TpButton('Remove coupon ${o.offerCode}', kind: ButtonKind.mint, onTap: review.removeOffer)
               else
                 for (final offer in ref.watch(orderOffersProvider(o.id)).value ?? const <Offer>[])
                   InfoCard(
                     label: offer.applicable ? 'TAP TO APPLY ${offer.code}' : 'LOCKED · ${offer.code}',
                     value: offer.title,
                     note: offer.applicable && offer.discountPaise != null ? 'You save ${money(offer.discountPaise!)}' : '',
-                    onTap: offer.applicable ? () => change(() => repository.applyOffer(o.id, offer.code)) : null,
+                    onTap: offer.applicable ? () => review.applyOffer(offer.code) : null,
                   ),
               const SizedBox(height: 9),
-              TpButton('Pay ${money(o.payablePaise)}', loading: _loading, onTap: _pay),
-              if (_noGateway) ...[
+              TpButton('Pay ${money(o.payablePaise)}', loading: state.loading, onTap: review.pay),
+              if (state.noGateway) ...[
                 const SizedBox(height: 12),
                 Text('Online payment is not set up on the server yet. No money has been charged.', style: ts(13, w6, c.muted)),
                 if (o.isMock) ...[
                   const SizedBox(height: 12),
-                  TpButton('Complete as test payment', kind: ButtonKind.mint, onTap: () => _run(() async {
-                    await repository.testConfirm(o.id);
-                    await _finish();
-                  })),
+                  TpButton('Complete as test payment', kind: ButtonKind.mint, onTap: review.completeTestPayment),
                 ],
               ],
             ],
@@ -223,7 +173,6 @@ class PaymentMethodsScreen extends ConsumerStatefulWidget {
 
 class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
   int _method = 0;
-  bool _loading = false;
 
   static TpIcons _icon(String mode) => switch (mode) {
     'UPI' => TpIcons.zap,
@@ -232,29 +181,11 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
     _ => TpIcons.card,
   };
 
-  Future<void> _submit(String mode) async {
-    final d = widget.draft;
-    setState(() => _loading = true);
-    await attempt(context, () async {
-      final id = await ref.read(repositoryProvider).createBillOrder(
-        paymentMode: mode,
-        quoteId: d.quoteId,
-        validationId: d.validationId,
-        billerId: d.biller.id,
-        params: d.params,
-        amountPaise: d.amountPaise,
-        planId: d.planId,
-        amountOptions: d.amountOptions,
-      );
-      if (mounted) Navigator.pushReplacementNamed(context, AppRoutes.review, arguments: id);
-    });
-    if (mounted) setState(() => _loading = false);
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final d = widget.draft;
+    final loading = ref.watch(paymentMethodsProvider(d));
     final modes = [for (final m in d.biller.paymentModes) if (m.allows(d.payPaise)) m.name];
     return GreenPage(
       kicker: 'CHECKOUT',
@@ -284,8 +215,8 @@ class _PaymentMethodsScreenState extends ConsumerState<PaymentMethodsScreen> {
         TpButton(
           'Continue · ${money(d.payPaise + d.feePaise)}',
           kind: ButtonKind.green,
-          loading: _loading,
-          onTap: modes.isEmpty ? null : () => _submit(modes[_method]),
+          loading: loading,
+          onTap: modes.isEmpty ? null : () => ref.read(paymentMethodsProvider(d).notifier).submit(modes[_method]),
         ),
       ],
     );

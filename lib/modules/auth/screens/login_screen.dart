@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../services/network_exceptions.dart';
-import '../../../roots/routes.dart';
 import '../../../widgets/input_card.dart';
 import '../../../widgets/ui.dart';
-import '../providers/auth_provider.dart';
-import 'otp_screen.dart';
+import '../providers/login_provider.dart';
 
 /// Login (white header) and Sign up (navy header), as designed.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -17,34 +14,6 @@ class LoginScreen extends ConsumerStatefulWidget {
 }
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
-  late bool _signUp = widget.signUp;
-  String _name = '';
-  String _mobile = '';
-  bool _loading = false;
-
-  Future<void> _send() async {
-    FocusScope.of(context).unfocus();
-    if (_signUp && _name.isEmpty) return showMessage(context, 'Enter your full name');
-    if (!isValidMobile(_mobile)) {
-      return showMessage(context, 'Enter a valid 10-digit mobile number');
-    }
-    setState(() => _loading = true);
-    final mobile = mobileDigits(_mobile);
-    try {
-      final request = await ref.read(authProvider.notifier).sendOtp(mobile);
-      if (!mounted) return;
-      Navigator.pushNamed(
-        context,
-        AppRoutes.otp,
-        arguments: OtpArgs(request: request, mobile: mobile, name: _signUp ? _name : ''),
-      );
-    } on ApiException catch (e) {
-      if (mounted) showMessage(context, e.message);
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   Widget _field(String label, String value, ValueChanged<String> onChanged, {bool mobile = false}) => InputCard(
     key: ValueKey(label),
     label: label,
@@ -72,29 +41,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     ),
   );
 
-  List<Widget> _form() => [
+  List<Widget> _form() {
+    final state = ref.watch(loginProvider(widget.signUp));
+    final form = ref.read(loginProvider(widget.signUp).notifier);
+    return [
     Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: context.c.mint, borderRadius: BorderRadius.circular(13)),
       child: Row(
         children: [
-          _segment('Login', !_signUp, () => setState(() => _signUp = false)),
-          _segment('Sign up', _signUp, () => setState(() => _signUp = true)),
+          _segment('Login', !state.signUp, () => form.setSignUp(false)),
+          _segment('Sign up', state.signUp, () => form.setSignUp(true)),
         ],
       ),
     ),
     const SizedBox(height: 19),
-    if (_signUp) _field('FULL NAME', _name, (v) => _name = v),
-    _field('MOBILE NUMBER', _mobile, (v) => _mobile = v, mobile: true),
+    if (state.signUp) _field('FULL NAME', form.name, (v) => form.name = v),
+    _field('MOBILE NUMBER', form.mobile, (v) => form.mobile = v, mobile: true),
     Text('By continuing you accept the Terms and Privacy Policy.', style: ts(12, w6, context.c.muted)),
     const SizedBox(height: 14),
-    TpButton('Send OTP', arrow: true, loading: _loading, onTap: _send),
-  ];
+    TpButton('Send OTP', arrow: true, loading: state.loading, onTap: form.sendOtp),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    if (_signUp) {
+    if (ref.watch(loginProvider(widget.signUp)).signUp) {
       return NavyPage(
         kicker: 'ACCOUNT',
         title: 'Create your account',

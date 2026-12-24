@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
 import '../providers/flights_provider.dart';
+import '../models/flight_offer.dart';
 
 /// Outbound (leg 0) or return (leg 1) results.
 class ResultsScreen extends ConsumerWidget {

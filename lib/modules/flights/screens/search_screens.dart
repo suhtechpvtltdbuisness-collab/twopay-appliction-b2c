@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
 import '../providers/flights_provider.dart';
+import '../models/airport.dart';
 
 class FlightSearchScreen extends ConsumerWidget {
   const FlightSearchScreen({super.key});
@@ -90,9 +89,9 @@ class FlightSearchScreen extends ConsumerWidget {
                     onTap: flights.swap,
                     color: Palette.premium,
                     radius: 12,
-                    child: const SizedBox.square(
+                    child: SizedBox.square(
                       dimension: 40,
-                      child: Center(child: Text('↑↓', style: TextStyle(color: Color(0xFF102641), fontSize: 15, fontWeight: w7))),
+                      child: Center(child: Text('↑↓', style: ts(15, w7, const Color(0xFF102641)))),
                     ),
                   ),
                 ),

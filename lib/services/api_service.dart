@@ -4,6 +4,7 @@ import '../constants/app_keys.dart';
 import '../utils/logger.dart';
 import 'sharedpreferences_service.dart';
 import '../utils/session_mannager.dart';
+import 'network_exceptions.dart';
 
 class ApiService {
   static final Dio dio =
@@ -33,7 +34,18 @@ class ApiService {
             },
             onResponse: (response, handler) {
               appLog("✅ ${response.statusCode} ${response.requestOptions.path}");
-              handler.next(response);
+              // Every answer is a `{success, data}` envelope.
+              final body = response.data;
+              if (body is Map && body['success'] == true) {
+                return handler.next(response);
+              }
+              handler.reject(
+                NetworkException(
+                  'Unexpected response from the server',
+                  requestOptions: response.requestOptions,
+                  response: response,
+                ),
+              );
             },
             onError: (e, handler) async {
               final options = e.requestOptions;
@@ -53,9 +65,9 @@ class ApiService {
                   return handler.resolve(await dio.fetch(options));
                 }
               } on DioException catch (retryError) {
-                return handler.next(retryError);
+                return handler.next(NetworkException.from(retryError));
               }
-              handler.next(e);
+              handler.next(NetworkException.from(e));
             },
           ),
         );

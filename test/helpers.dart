@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Pass --dart-define=SHOTS=/some/dir to save a PNG of each visited screen.
@@ -270,12 +271,16 @@ const signedIn = <String, Object>{
   'refresh_token': 'refresh-1',
 };
 
+/// Tests run offline, so the Roboto that ships with the Flutter SDK stands in
+/// for Inter under the family names google_fonts asks for.
 Future<void> loadFonts() async {
-  final loader = FontLoader('Inter');
-  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
-    loader.addFont(rootBundle.load('assets/fonts/Inter-$w.ttf'));
+  GoogleFonts.config.allowRuntimeFetching = false;
+  final dir = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  const weights = {'regular': 'Regular', '500': 'Medium', '600': 'Medium', '700': 'Bold', '800': 'Black'};
+  for (final MapEntry(:key, :value) in weights.entries) {
+    final bytes = File('$dir/Roboto-$value.ttf').readAsBytesSync();
+    await (FontLoader('Inter_$key')..addFont(Future.value(ByteData.sublistView(bytes)))).load();
   }
-  await loader.load();
 }
 
 Future<FakeServer> startApp(

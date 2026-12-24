@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../data/models.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
+import '../../../core/models/seat.dart';
 
 /// The cabin as the airline reports it: seats such as `12C`, six across.
 class SeatMap extends StatelessWidget {

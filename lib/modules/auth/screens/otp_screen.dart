@@ -1,15 +1,12 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
-import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
-import '../providers/auth_provider.dart';
+import '../../../core/responses/otp_response.dart';
+import '../providers/otp_provider.dart';
 
 class OtpArgs {
-  final OtpRequest request;
+  final OtpResponse request;
   final String mobile, name;
   const OtpArgs({required this.request, required this.mobile, this.name = ''});
 }
@@ -25,69 +22,25 @@ class OtpScreen extends ConsumerStatefulWidget {
 
 class _OtpScreenState extends ConsumerState<OtpScreen> {
   late final _otp = TextEditingController(text: widget.args.request.devOtp);
-  late OtpRequest _request = widget.args.request;
   final _focus = FocusNode();
-  bool _loading = false;
-  Timer? _timer;
-  int _wait = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _countDown();
-  }
-
-  /// The server refuses a resend until this has passed.
-  void _countDown() {
-    _wait = _request.resendAfter;
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (!mounted || _wait <= 1) t.cancel();
-      if (mounted) setState(() => _wait--);
-    });
-  }
 
   @override
   void dispose() {
-    _timer?.cancel();
     _otp.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _verify() async {
-    setState(() => _loading = true);
-    final ok = await attempt(context, () => ref.read(authProvider.notifier).verify(
-      _request,
-      widget.args.mobile,
-      _otp.text,
-      name: widget.args.name,
-    ));
-    if (!mounted) return;
-    setState(() => _loading = false);
-    if (ok) Navigator.pushNamedAndRemoveUntil(context, AppRoutes.home, (_) => false);
+  Widget _resendButton() {
+    final wait = ref.watch(otpProvider(widget.args)).wait;
+    return TextButton(
+      onPressed: wait > 0 ? null : ref.read(otpProvider(widget.args).notifier).resend,
+      child: Text(
+        wait > 0 ? 'Resend OTP in ${wait}s' : 'Resend OTP',
+        style: ts(13, w6, wait > 0 ? context.c.muted : context.c.green),
+      ),
+    );
   }
-
-  Future<void> _resend() async {
-    await attempt(context, () async {
-      final next = await ref.read(repositoryProvider).resendOtp(_request);
-      if (!mounted) return;
-      setState(() {
-        _request = next;
-        _otp.text = next.devOtp;
-        _countDown();
-      });
-      showMessage(context, 'A new OTP has been sent');
-    });
-  }
-
-  Widget _resendButton() => TextButton(
-    onPressed: _wait > 0 ? null : _resend,
-    child: Text(
-      _wait > 0 ? 'Resend OTP in ${_wait}s' : 'Resend OTP',
-      style: ts(13, w6, _wait > 0 ? context.c.muted : context.c.green),
-    ),
-  );
 
   Widget _boxes() {
     final c = context.c;
@@ -150,6 +103,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final loading = ref.watch(otpProvider(widget.args).select((s) => s.loading));
+    // A resent code replaces what was typed.
+    ref.listen(otpProvider(widget.args).select((s) => s.request), (_, next) => _otp.text = next.devOtp);
     if (_otp.text.length == 6) {
       return NavyPage(
         kicker: 'ACCOUNT',
@@ -160,7 +116,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         children: [
           _boxes(),
           const SizedBox(height: 22),
-          TpButton('Verify and continue', arrow: true, loading: _loading, onTap: _verify),
+          TpButton(
+            'Verify and continue',
+            arrow: true,
+            loading: loading,
+            onTap: () => ref.read(otpProvider(widget.args).notifier).verify(_otp.text),
+          ),
           _resendButton(),
         ],
       );

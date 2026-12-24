@@ -1,9 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
 import '../../../utils/format.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../constants/app_defaults.dart';
+import '../repository/flights_repository.dart';
+import '../../../core/models/contact.dart';
+import '../../../core/models/seat.dart';
+import '../../../core/models/traveller.dart';
+import '../models/airport.dart';
+import '../models/flight_offer.dart';
+import '../models/requests/book_flight_request.dart';
+import '../models/requests/flight_search_request.dart';
+import '../models/requests/offer_preview_request.dart';
 
 /// One direction of the trip being booked.
 class Leg {
@@ -200,12 +207,10 @@ class FlightsNotifier extends Notifier<FlightDraft> {
   }
 
   Future<void> applyOffer(String code) async {
-    final discount = await ref.read(repositoryProvider).previewOffer(
-      code: code,
-      quoteId: state.outbound!.offer.quoteId,
-      travellers: state.headCount,
+    final preview = await ref.read(flightsRepositoryProvider).previewOffer(
+      OfferPreviewRequest(code: code, quoteId: state.outbound!.offer.quoteId, travellers: state.headCount),
     );
-    state = _unbooked(state.copyWith(offerCode: code, discountPaise: discount));
+    state = _unbooked(state.copyWith(offerCode: code, discountPaise: preview.discountPaise));
   }
 
   void removeOffer() => state = _unbooked(state.copyWith(offerCode: '', discountPaise: 0));
@@ -248,13 +253,15 @@ class FlightsNotifier extends Notifier<FlightDraft> {
                 : '',
           ),
       ];
-      final id = await ref.read(repositoryProvider).bookFlight(
-        quoteId: leg.offer.quoteId,
-        travellers: travellers,
-        contact: state.contact,
-        offerCode: i == 0 ? state.offerCode : '',
+      final created = await ref.read(flightsRepositoryProvider).bookFlight(
+        BookFlightRequest(
+          quoteId: leg.offer.quoteId,
+          travellers: travellers,
+          contact: state.contact,
+          offerCode: i == 0 ? state.offerCode : '',
+        ),
       );
-      final booked = leg.copyWith(orderId: id);
+      final booked = leg.copyWith(orderId: created.orderId);
       state = i == 0 ? state.copyWith(outbound: () => booked) : state.copyWith(inbound: () => booked);
     }
   }
@@ -265,7 +272,7 @@ final flightsProvider = NotifierProvider<FlightsNotifier, FlightDraft>(
   FlightsNotifier.new,
 );
 
-final flightResultsProvider = FutureProvider.autoDispose.family<List<FlightOffer>, int>((ref, leg) {
+final flightResultsProvider = FutureProvider.autoDispose.family<List<FlightOffer>, int>((ref, leg) async {
   // Only the search fields reload the results, not the seat or passenger edits.
   final s = ref.watch(flightsProvider.select((d) => (
     from: d.from.code,
@@ -276,16 +283,23 @@ final flightResultsProvider = FutureProvider.autoDispose.family<List<FlightOffer
     children: d.children,
     infants: d.infants,
   )));
-  return ref.watch(repositoryProvider).searchFlights(
-    from: leg == 0 ? s.from : s.to,
-    to: leg == 0 ? s.to : s.from,
-    date: apiDate(leg == 0 ? s.out : s.back),
-    adults: s.adults,
-    children: s.children,
-    infants: s.infants,
+  final response = await ref.watch(flightsRepositoryProvider).searchFlights(
+    FlightSearchRequest(
+      from: leg == 0 ? s.from : s.to,
+      to: leg == 0 ? s.to : s.from,
+      date: apiDate(leg == 0 ? s.out : s.back),
+      adults: s.adults,
+      children: s.children,
+      infants: s.infants,
+    ),
   );
+  return response.data;
 });
 
 final flightSeatsProvider = FutureProvider.autoDispose.family<List<Seat>, String>(
-  (ref, quoteId) => ref.watch(repositoryProvider).flightSeats(quoteId),
+  (ref, quoteId) async => (await ref.watch(flightsRepositoryProvider).flightSeats(quoteId)).data,
+);
+
+final airportsProvider = FutureProvider.autoDispose<List<Airport>>(
+  (ref) async => (await ref.watch(flightsRepositoryProvider).airports()).data,
 );

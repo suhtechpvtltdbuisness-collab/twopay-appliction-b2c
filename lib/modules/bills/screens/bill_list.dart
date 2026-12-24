@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
+import '../providers/bills_provider.dart';
 
 /// The Bharat Connect categories, shared by the Wallet tab and the Bills screen.
 class BillList extends ConsumerWidget {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../widgets/ui.dart';
+import '../../utils/theme/palette.dart';
 
 /// The three onboarding illustrations, drawn in Figma coordinates
 /// (a 280 x 280 box around the circle).

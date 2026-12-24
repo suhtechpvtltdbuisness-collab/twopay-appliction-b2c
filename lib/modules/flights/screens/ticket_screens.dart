@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
 import '../../history/screens/history_screen.dart';
+import '../../orders/providers/orders_provider.dart';
+import '../../orders/models/order.dart';
+import '../../orders/providers/order_actions_provider.dart';
 
 class ConfirmedScreen extends ConsumerWidget {
   final String orderId;
@@ -64,59 +65,29 @@ class TicketScreen extends ConsumerStatefulWidget {
 }
 
 class _TicketScreenState extends ConsumerState<TicketScreen> {
-  Cancellation? _cancellation;
-  bool _busy = false;
-
-  Future<void> _run(Future<void> Function() action) async {
-    setState(() => _busy = true);
-    await attempt(context, action);
-    if (mounted) setState(() => _busy = false);
-  }
-
-  void _reload() {
-    ref.invalidate(orderProvider(widget.orderId));
-    ref.invalidate(ordersProvider);
-  }
-
-  Future<void> _open(String route, Object args) async {
-    await Navigator.pushNamed(context, route, arguments: args);
-    if (mounted) _reload();
-  }
-
   List<Widget> _actions(Order order) {
-    final repository = ref.read(repositoryProvider);
+    final state = ref.watch(orderActionsProvider(widget.orderId));
+    final actions = ref.read(orderActionsProvider(widget.orderId).notifier);
     return [
-      if (order.canPay) TpButton('Pay ${money(order.payablePaise)}', onTap: () => _open(AppRoutes.review, order.id)),
+      if (order.canPay) TpButton('Pay ${money(order.payablePaise)}', onTap: () => actions.open(AppRoutes.review, order.id)),
       if (order.status == 'PROCESSING') ...[
-        TpButton('Check status', loading: _busy, onTap: () => _run(() async {
-          if (order.type == OrderType.bill) await repository.checkBillStatus(order.id);
-          _reload();
-        })),
+        TpButton('Check status', loading: state.busy, onTap: () => actions.checkStatus(order)),
         const SizedBox(height: 12),
       ],
       if (order.type == OrderType.bill && order.providerReference.isNotEmpty)
-        TpButton('Raise a complaint', kind: ButtonKind.mint, onTap: () => _open(AppRoutes.complaints, order.providerReference)),
+        TpButton('Raise a complaint', kind: ButtonKind.mint, onTap: () => actions.open(AppRoutes.complaints, order.providerReference)),
       if (order.isJourney && order.status == 'CONFIRMED')
-        if (_cancellation case final quote?) ...[
+        if (state.cancellation case final quote?) ...[
           InfoCard(
             label: 'CANCELLATION',
             value: quote.refundPaise == null ? 'Cancel this booking?' : 'Refund ${money(quote.refundPaise!)}',
             note: quote.chargePaise == null ? '' : 'Cancellation charge ${money(quote.chargePaise!)}',
           ),
-          TpButton('Confirm cancellation', loading: _busy, onTap: () => _run(() async {
-            await repository.cancel(order.id);
-            if (!mounted) return;
-            setState(() => _cancellation = null);
-            showMessage(context, 'Booking cancelled. The refund stays pending until it is processed.');
-            _reload();
-          })),
+          TpButton('Confirm cancellation', loading: state.busy, onTap: actions.confirmCancellation),
           const SizedBox(height: 12),
-          TpButton('Keep my booking', kind: ButtonKind.mint, onTap: () => setState(() => _cancellation = null)),
+          TpButton('Keep my booking', kind: ButtonKind.mint, onTap: actions.keepBooking),
         ] else
-          TpButton('Cancel booking', kind: ButtonKind.mint, loading: _busy, onTap: () => _run(() async {
-            final quote = await repository.cancellation(order.id);
-            if (mounted) setState(() => _cancellation = quote);
-          })),
+          TpButton('Cancel booking', kind: ButtonKind.mint, loading: state.busy, onTap: actions.askCancellation),
     ];
   }
 
@@ -133,7 +104,7 @@ class _TicketScreenState extends ConsumerState<TicketScreen> {
       children: [
         ...asyncList(
           value,
-          onRetry: _reload,
+          onRetry: ref.read(orderActionsProvider(widget.orderId).notifier).reload,
           data: (o) => [
             Container(
               padding: const EdgeInsets.fromLTRB(15, 14, 15, 20),

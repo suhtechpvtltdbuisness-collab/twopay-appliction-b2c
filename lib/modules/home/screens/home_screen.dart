@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constants/app_images.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/brand.dart';
 import '../../../widgets/ui.dart';
 import '../../bottomnav/providers/bottom_nav_provider.dart';
 import '../../history/screens/history_screen.dart';
+import '../providers/home_provider.dart';
+import '../../orders/providers/orders_provider.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});

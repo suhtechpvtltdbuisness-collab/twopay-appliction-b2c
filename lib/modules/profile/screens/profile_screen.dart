@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../widgets/ui.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../../utils/theme/theme_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});

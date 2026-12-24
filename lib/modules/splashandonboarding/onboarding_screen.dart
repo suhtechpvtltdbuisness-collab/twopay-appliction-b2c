@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../roots/routes.dart';
-import '../../services/sharedpreferences_service.dart';
 import '../../widgets/ui.dart';
 import 'onboarding_art.dart';
+import 'providers/splash_provider.dart';
 
 /// Three pages. Swipe or tap to advance.
-class OnboardingScreen extends StatefulWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
   static const seenKey = 'onboarding_seen';
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _pages = PageController();
   int _page = 0;
 
@@ -29,17 +30,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  Future<void> _finish([String route = AppRoutes.welcome]) async {
-    final prefs = await SharedPreferencesService.getInstance();
-    await prefs.setBool(OnboardingScreen.seenKey, true);
-    if (mounted) Navigator.pushReplacementNamed(context, route);
-  }
-
   void _go(int page) => _pages.animateToPage(
     page,
     duration: const Duration(milliseconds: 280),
     curve: Curves.easeOut,
   );
+
+  void _finish([String route = AppRoutes.welcome]) => ref.read(splashProvider.notifier).finishOnboarding(route);
 
   void _next() => _page == 2 ? _finish() : _go(_page + 1);
 

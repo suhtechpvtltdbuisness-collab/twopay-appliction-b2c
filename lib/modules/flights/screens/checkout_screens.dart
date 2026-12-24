@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/demo_data.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
 import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/input_card.dart';
 import '../../../widgets/ui.dart';
-import '../../auth/providers/auth_provider.dart';
 import '../providers/flights_provider.dart';
 import 'leg_card.dart';
+import '../../../constants/app_defaults.dart';
+import '../../orders/providers/orders_provider.dart';
+import '../../../core/models/traveller.dart';
+import '../providers/fare_provider.dart';
+import '../providers/flight_payment_provider.dart';
+import '../providers/passenger_details_provider.dart';
 
 class PassengersScreen extends ConsumerStatefulWidget {
   const PassengersScreen({super.key});
@@ -19,33 +21,12 @@ class PassengersScreen extends ConsumerStatefulWidget {
 }
 
 class _PassengersScreenState extends ConsumerState<PassengersScreen> {
-  late String _email = ref.read(flightsProvider).contact.email;
-  late String _mobile = ref.read(flightsProvider).contact.mobile.isNotEmpty
-      ? ref.read(flightsProvider).contact.mobile
-      : ref.read(authProvider) ?? '';
-
-  /// Rebuilds the name fields after a saved passenger fills them.
-  int _filled = 0;
-
-  Future<void> _useSaved(int index) async {
-    await attempt(context, () async {
-      final saved = await ref.read(repositoryProvider).passengers();
-      if (!mounted) return;
-      if (saved.isEmpty) return showMessage(context, 'No saved passengers yet');
-      final labels = [for (final (i, p) in saved.indexed) '${i + 1}. ${p.name} · ${p.age}'];
-      final v = await pickOption(context, 'Saved passengers', labels);
-      if (v == null) return;
-      final p = saved[labels.indexOf(v)];
-      final current = ref.read(flightsProvider).travellers[index];
-      ref.read(flightsProvider.notifier).setTraveller(index, current.copyWith(name: p.name, gender: p.gender));
-      setState(() => _filled++);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     final d = ref.watch(flightsProvider);
     final flights = ref.read(flightsProvider.notifier);
+    final filled = ref.watch(passengerDetailsProvider);
+    final form = ref.read(passengerDetailsProvider.notifier);
     final c = context.c;
 
     Widget card(Key key, String label, String value, ValueChanged<String> onChanged, {String note = '', TextInputType keyboard = TextInputType.text, bool mobile = false}) => InputCard(
@@ -62,20 +43,6 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
 
     Traveller current(int i) => ref.read(flightsProvider).travellers[i];
 
-    void review() {
-      FocusScope.of(context).unfocus();
-      final problem = flights.checkTravellers();
-      if (problem != null) return showMessage(context, problem);
-      if (!RegExp(r'^\S+@\S+\.\S+$').hasMatch(_email)) {
-        return showMessage(context, 'Enter a valid email address');
-      }
-      if (!isValidMobile(_mobile)) {
-        return showMessage(context, 'Enter a valid 10-digit mobile number');
-      }
-      flights.setContact(Contact(mobileDigits(_mobile), _email));
-      Navigator.pushNamed(context, AppRoutes.fare);
-    }
-
     return NavyPage(
       kicker: 'CHECKOUT  /  01',
       title: 'Passenger details',
@@ -86,11 +53,11 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
           Row(
             children: [
               Expanded(child: Text('PASSENGER ${i + 1}', style: ts(12, w7, c.ink))),
-              TextButton(onPressed: () => _useSaved(i), child: Text('Use saved', style: ts(12, w6, c.teal))),
+              TextButton(onPressed: () => form.useSaved(i), child: Text('Use saved', style: ts(12, w6, c.teal))),
             ],
           ),
           card(
-            ValueKey('name-$i-$_filled'),
+            ValueKey('name-$i-$filled'),
             'FULL NAME',
             t.name,
             (v) => flights.setTraveller(i, current(i).copyWith(name: v)),
@@ -113,11 +80,11 @@ class _PassengersScreenState extends ConsumerState<PassengersScreen> {
             },
           ),
         ],
-        card(const ValueKey('email'), 'CONTACT EMAIL', _email, (v) => _email = v, note: 'Your ticket and receipt go to this address.', keyboard: TextInputType.emailAddress),
-        card(const ValueKey('mobile'), 'CONTACT MOBILE', _mobile, (v) => _mobile = v, mobile: true),
+        card(const ValueKey('email'), 'CONTACT EMAIL', form.email, (v) => form.email = v, note: 'Your ticket and receipt go to this address.', keyboard: TextInputType.emailAddress),
+        card(const ValueKey('mobile'), 'CONTACT MOBILE', form.mobile, (v) => form.mobile = v, mobile: true),
         const Spacer(),
         const SizedBox(height: 16),
-        TpButton('Review fare summary', arrow: true, onTap: review),
+        TpButton('Review fare summary', arrow: true, onTap: form.review),
       ],
     );
   }
@@ -131,13 +98,12 @@ class FareScreen extends ConsumerStatefulWidget {
 }
 
 class _FareScreenState extends ConsumerState<FareScreen> {
-  String _code = '';
-
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final d = ref.watch(flightsProvider);
-    final flights = ref.read(flightsProvider.notifier);
+    ref.watch(fareProvider);
+    final fare = ref.read(fareProvider.notifier);
 
     Widget line(String label, String amount) => Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -182,16 +148,11 @@ class _FareScreenState extends ConsumerState<FareScreen> {
         InputCard(
           label: 'COUPON CODE (OPTIONAL)',
           initial: d.offerCode,
-          onChanged: (v) => _code = v.toUpperCase(),
+          onChanged: (v) => fare.code = v.toUpperCase(),
           labelStyle: ts(10, w7, c.teal),
           valueStyle: ts(16, w7, c.ink),
         ),
-        TpButton(d.offerCode.isEmpty ? 'Apply coupon' : 'Remove coupon', kind: ButtonKind.mint, onTap: () async {
-          FocusScope.of(context).unfocus();
-          if (d.offerCode.isNotEmpty) return flights.removeOffer();
-          if (_code.isEmpty) return showMessage(context, 'Enter a coupon code');
-          await attempt(context, () => flights.applyOffer(_code));
-        }),
+        TpButton(d.offerCode.isEmpty ? 'Apply coupon' : 'Remove coupon', kind: ButtonKind.mint, onTap: fare.toggleCoupon),
         const SizedBox(height: 25),
         TpButton('Continue to payment', arrow: true, onTap: () => Navigator.pushNamed(context, AppRoutes.flightPayment)),
       ],
@@ -208,26 +169,12 @@ class FlightPaymentScreen extends ConsumerStatefulWidget {
 }
 
 class _FlightPaymentScreenState extends ConsumerState<FlightPaymentScreen> {
-  bool _loading = false;
-
-  Future<void> _pay(String orderId) async {
-    await Navigator.pushNamed(context, AppRoutes.review, arguments: orderId);
-    if (mounted) ref.invalidate(orderProvider(orderId));
-  }
-
-  Future<void> _book() async {
-    setState(() => _loading = true);
-    final ok = await attempt(context, () => ref.read(flightsProvider.notifier).book());
-    if (!mounted) return;
-    setState(() => _loading = false);
-    final legs = ref.read(flightsProvider).legs;
-    if (ok && legs.length == 1) await _pay(legs.first.orderId);
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final d = ref.watch(flightsProvider);
+    final loading = ref.watch(flightPaymentProvider);
+    final payment = ref.read(flightPaymentProvider.notifier);
     final booked = d.legs.isNotEmpty && d.legs.every((l) => l.orderId.isNotEmpty);
     return NavyPage(
       kicker: 'CHECKOUT  /  03',
@@ -259,7 +206,7 @@ class _FlightPaymentScreenState extends ConsumerState<FlightPaymentScreen> {
                   value: money(order.payablePaise),
                   note: order.canPay ? 'Tap to pay' : 'Tap to view',
                   onTap: () => order.canPay
-                      ? _pay(order.id)
+                      ? payment.pay(order.id)
                       : Navigator.pushNamed(context, AppRoutes.ticket, arguments: order.id),
                 ),
               ],
@@ -268,7 +215,7 @@ class _FlightPaymentScreenState extends ConsumerState<FlightPaymentScreen> {
         if (booked)
           TpButton('View bookings', kind: ButtonKind.mint, onTap: () => Navigator.pushNamed(context, AppRoutes.bookings))
         else
-          TpButton('Create booking', loading: _loading, onTap: _book),
+          TpButton('Create booking', loading: loading, onTap: payment.book),
       ],
     );
   }

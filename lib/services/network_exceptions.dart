@@ -1,17 +1,35 @@
 import 'package:dio/dio.dart';
 
-/// A failed API call, with text that is safe to show the customer.
-class ApiException implements Exception {
-  final String message;
-
+/// A failed API call, with text that is safe to show the customer. Every Dio
+/// failure reaches the app as one of these.
+class NetworkException extends DioException {
   /// The server's error code, such as `QUOTE_EXPIRED`, or '' when unknown.
   final String code;
   final int? status;
-  const ApiException(this.message, {this.code = '', this.status});
 
-  factory ApiException.from(DioException error) {
+  NetworkException(
+    String message, {
+    this.code = '',
+    this.status,
+    required super.requestOptions,
+    super.response,
+    super.type,
+  }) : super(message: message);
+
+  @override
+  String get message => super.message!;
+
+  factory NetworkException.from(DioException error) {
+    if (error is NetworkException) return error;
+    NetworkException build(String message, {String code = ''}) => NetworkException(
+      message,
+      code: code,
+      status: error.response?.statusCode,
+      requestOptions: error.requestOptions,
+      response: error.response,
+      type: error.type,
+    );
     final body = error.response?.data;
-    final status = error.response?.statusCode;
     if (body is Map && body['success'] == false) {
       final detail = body['error'];
       final code = detail is Map ? '${detail['code'] ?? ''}' : '';
@@ -26,9 +44,9 @@ class ApiException implements Exception {
         }
       }
       if (message.isEmpty) message = NetworkExceptions.getErrorMessage(error);
-      return ApiException(message, code: code, status: status);
+      return build(message, code: code);
     }
-    return ApiException(NetworkExceptions.getErrorMessage(error), status: status);
+    return build(NetworkExceptions.getErrorMessage(error));
   }
 
   @override

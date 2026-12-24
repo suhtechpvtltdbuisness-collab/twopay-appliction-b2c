@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../data/providers.dart';
-import '../../roots/routes.dart';
-import '../../services/sharedpreferences_service.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/ui.dart';
-import '../auth/providers/auth_provider.dart';
-import 'onboarding_screen.dart';
+import 'providers/splash_provider.dart';
+import '../../utils/theme/app_theme.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -20,22 +17,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
-  }
-
-  Future<void> _boot() async {
-    final minimum = Future<void>.delayed(const Duration(milliseconds: 1500));
-    await ref.read(themeProvider.notifier).restore();
-    final user = await ref.read(authProvider.notifier).restore();
-    final prefs = await SharedPreferencesService.getInstance();
-    await minimum;
-    if (!mounted) return;
-    final next = user != null
-        ? AppRoutes.home
-        : prefs.getBool(OnboardingScreen.seenKey) == true
-        ? AppRoutes.welcome
-        : AppRoutes.onboarding;
-    Navigator.pushReplacementNamed(context, next);
+    WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(splashProvider.notifier).boot());
   }
 
   @override

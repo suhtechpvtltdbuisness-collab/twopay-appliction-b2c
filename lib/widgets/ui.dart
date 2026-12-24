@@ -615,17 +615,6 @@ List<Widget> asyncList<T>(
   data: data,
 );
 
-/// Runs an API call, showing its failure. Returns false when it failed.
-Future<bool> attempt(BuildContext context, Future<void> Function() action) async {
-  try {
-    await action();
-    return true;
-  } catch (e) {
-    if (context.mounted) showMessage(context, '$e');
-    return false;
-  }
-}
-
 /// A date picker limited to the given range.
 Future<DateTime?> pickDate(BuildContext context, {required DateTime initial, required DateTime first, required DateTime last}) =>
     showDatePicker(

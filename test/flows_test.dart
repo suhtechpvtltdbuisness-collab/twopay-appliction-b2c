@@ -1,5 +1,3 @@
-import 'package:applications/data/models.dart';
-import 'package:applications/data/repository.dart';
 import 'package:applications/modules/payments/screens/payment_screens.dart';
 import 'package:applications/services/api_service.dart';
 import 'package:applications/services/network_exceptions.dart';
@@ -9,6 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'helpers.dart';
+import 'package:applications/modules/auth/repository/auth_repository.dart';
+import 'package:applications/modules/flights/repository/flights_repository.dart';
+import 'package:applications/modules/home/repository/home_repository.dart';
+import 'package:applications/modules/orders/repository/orders_repository.dart';
+import 'package:applications/modules/recharge/repository/recharge_repository.dart';
+import 'package:applications/modules/support/repository/support_repository.dart';
+import 'package:applications/modules/flights/models/requests/offer_preview_request.dart';
+import 'package:applications/modules/orders/models/order.dart';
+import 'package:applications/modules/recharge/models/requests/create_recharge_request.dart';
 
 Future<FakeServer> _home(WidgetTester t, {Size size = const Size(390, 844), FakeServer? server}) async {
   final fake = await startApp(t, prefs: signedIn, size: size, server: server);
@@ -380,18 +387,26 @@ void main() {
 
   group('API layer', () {
     late FakeServer server;
-    late TwoPayRepository api;
+    late AuthRepository auth;
+    late OrdersRepository orders;
+    late SupportRepository support;
+    late RechargeRepository recharge;
+    late FlightsRepository flights;
 
     setUp(() {
       SharedPreferences.setMockInitialValues(Map.of(signedIn));
       server = FakeServer();
       ApiService.dio.httpClientAdapter = server;
-      api = TwoPayRepository(ApiService.dio);
+      auth = AuthRepository();
+      orders = OrdersRepository();
+      support = SupportRepository();
+      recharge = RechargeRepository();
+      flights = FlightsRepository();
     });
 
     test('calls that expire together share one refresh', () async {
       server.accessToken = 'expired';
-      await Future.wait([api.me(), api.orders(), api.tickets()]);
+      await Future.wait([auth.me(), orders.orders(), support.tickets()]);
       expect(server.count('POST', '/b2c/auth/refresh-token'), 1);
     });
 
@@ -401,20 +416,20 @@ void main() {
         type: DioExceptionType.receiveTimeout,
       );
       await expectLater(
-        api.createRecharge(mobile: '9812345678', operatorId: 'airtel', planId: 'p299'),
-        throwsA(isA<ApiException>()),
+        recharge.createRecharge(const CreateRechargeRequest(mobile: '9812345678', operatorId: 'airtel', planId: 'p299')),
+        throwsA(isA<NetworkException>()),
       );
       expect(server.count('POST', '/b2c/recharge/orders'), 1);
     });
 
     test('server errors carry their code', () async {
       await expectLater(
-        api.previewOffer(code: 'NO', quoteId: 'q', travellers: 1),
-        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'OFFER_NOT_APPLICABLE')),
+        flights.previewOffer(const OfferPreviewRequest(code: 'NO', quoteId: 'q', travellers: 1)),
+        throwsA(isA<NetworkException>().having((e) => e.code, 'code', 'OFFER_NOT_APPLICABLE')),
       );
     });
 
-    test('health', () async => expect(await api.isReady(), isTrue));
+    test('health', () async => expect(await HomeRepository().isReady(), isTrue));
 
     test('gateway form escapes its values', () {
       final html = gatewayFormHtml('https://pay.example/x?a=1&b=2', {'enc': '"><script>'});

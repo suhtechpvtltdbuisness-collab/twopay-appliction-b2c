@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models.dart';
-import '../../../data/providers.dart';
-import '../../../roots/routes.dart';
 import '../../../utils/format.dart';
 import '../../../widgets/ui.dart';
+import '../../orders/providers/orders_provider.dart';
+import '../../orders/models/order.dart';
 
 /// One booking, recharge or bill payment. Opens its ticket or receipt.
 class OrderRow extends ConsumerWidget {
@@ -32,11 +31,7 @@ class OrderRow extends ConsumerWidget {
         if (order.createdAt != null) longDate(ist(order.createdAt!)),
       ].join(' • '),
       subtitleColor: waiting ? Palette.brown : c.green,
-      onTap: () async {
-        await Navigator.pushNamed(context, AppRoutes.ticket, arguments: order.id);
-        // The order may have been paid or cancelled meanwhile.
-        if (context.mounted) ref.invalidate(ordersProvider);
-      },
+      onTap: () => ref.read(openOrderProvider)(order.id),
     );
   }
 }
